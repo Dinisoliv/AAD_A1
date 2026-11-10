@@ -1,0 +1,10 @@
+# binaries / build outputs
+sha1_cpu_tests
+sha1_cuda_test
+parse_png
+a.out
+*.o
+*.cubin
+*.wasm
+# benchmark outputs (remove this line if you want to version results)
+results/*.tmp
