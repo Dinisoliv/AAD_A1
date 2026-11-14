@@ -143,4 +143,80 @@ static void sha1_to_hex(const u32_t hash[5],char hex[41])
     sprintf(&hex[8 * i],"%08x",hash[i]);
 }
 
+
+//
+// step 3: midstate + tail (requires aad_search.h and <string.h>)
+//
+
+#ifdef AAD_SEARCH
+
+//
+// build_job(): prepare the midstate and the tail for a nonce that starts at file offset nonce_offset
+//
+// returns 0 on success, -1 if the nonce is too far from the end (the tail would need > MAX_TAIL_CHUNKS chunks)
+//
+
+__attribute__((unused))
+static int build_job(const file_buf_t *f,long nonce_offset,search_job_t *job)
+{
+  u32_t words[16];
+  long start;
+  int n_bytes,pos;
+
+  memset(job,0,sizeof(*job)); // all tail words start at zero (so the zero padding is already there)
+  if(nonce_offset < 0 || nonce_offset >= f->size)
+  {
+    fprintf(stderr,"build_job: nonce offset %ld outside the file\n",nonce_offset);
+    return -1;
+  }
+  // 1. the tail starts at the beginning of the chunk that contains the nonce
+  start = nonce_offset - nonce_offset % 64;
+  // 2. how many tail chunks: file bytes from start + 1 (0x80) + 8 (length), rounded up to 64
+  n_bytes = (int)(f->size - start);
+  job->n_tail_chunks = (n_bytes + 1 + 8 + 63) / 64;
+  if(job->n_tail_chunks > MAX_TAIL_CHUNKS)
+  {
+    fprintf(stderr,"build_job: nonce too far from the end of the file (%d tail chunks needed, max %d)\n",job->n_tail_chunks,MAX_TAIL_CHUNKS);
+    return -1;
+  }
+  job->tail_file_offset = start;
+  job->tail_file_size = n_bytes;
+  // 3. midstate: the same loop as sha1_buffer(), but it stops at the tail
+  job->midstate[0] = initial_H0;
+  job->midstate[1] = initial_H1;
+  job->midstate[2] = initial_H2;
+  job->midstate[3] = initial_H3;
+  job->midstate[4] = initial_H4;
+  for(long i = 0;i < start;i += 64)
+  {
+    bytes_to_words(&f->data[i],words);
+    sha1_update(words,job->midstate);
+  }
+  // 4. tail = the rest of the file + padding, written byte by byte into the big-endian words
+  for(pos = 0;pos < n_bytes;pos++)
+    tail_set_byte(job->tail,pos,f->data[start + pos]);
+  tail_set_byte(job->tail,pos,0x80u);                                   // zeros follow (memset above)
+  for(int k = 0;k < 8;k++)                                              // size in bits, in the last 8 bytes
+    tail_set_byte(job->tail,64 * job->n_tail_chunks - 8 + k,(u32_t)(((u64_t)f->size * 8u) >> (56 - 8 * k)));
+  return 0;
+}
+
+
+//
+// job_hash(): ONE attempt --- start from the midstate and hash the tail chunks
+//
+// tail is a (possibly modified) copy of job->tail; with job->tail itself it gives the SHA1 of the unmodified file
+//
+
+__attribute__((unused))
+static void job_hash(const search_job_t *job,const u32_t *tail,u32_t hash[5])
+{
+  for(int i = 0;i < 5;i++)
+    hash[i] = job->midstate[i];
+  for(int c = 0;c < job->n_tail_chunks;c++)
+    sha1_update((u32_t *)&tail[16 * c],hash);
+}
+
+#endif
+
 #endif
