@@ -84,3 +84,13 @@ Rules: same benchmark protocol for every run (warm-up, fixed time, repeats, medi
 
 - Weekly review of each other's SIMD / CUDA code.
 - Each group runs its own formats on the other group's engine.
+
+---
+
+## Ideas (super extras, not committed)
+
+- **Self-referential:** presentation PDF and submitted ZIP with hash ending in `00000000`; an image that displays its own last 8 hex digits.
+- **Harder searches:** 36/40/48 zero bits (estimate time per device); vanity endings (`c0ffee00`); SHA1 and SHA-256 both ending in zeros.
+- **Live & visual:** live dashboard of clients and attempts/s; "donate your browser" WASM page; luck histogram vs geometric curve; throttling timeline.
+- **Media:** movie with own footage or GIF; WAV song with zero-ending hash.
+- **Compilers:** gcc vs clang, `-O2`/`-O3`, `-march` flags on the same engine.
