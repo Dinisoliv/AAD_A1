@@ -181,6 +181,9 @@ static int build_job(const file_buf_t *f,long nonce_offset,search_job_t *job)
   }
   job->tail_file_offset = start;
   job->tail_file_size = n_bytes;
+  job->nonce_pos = (int)(nonce_offset - start); // step 4: the digits are set with job_set_nonce()
+  job->zero_bits = 32;                           // step 4: the assignment's target
+  job->crc_pos = -1;                             // step 4: no CRC unless job_enable_crc() is called
   // 3. midstate: the same loop as sha1_buffer(), but it stops at the tail
   job->midstate[0] = initial_H0;
   job->midstate[1] = initial_H1;
@@ -215,6 +218,92 @@ static void job_hash(const search_job_t *job,const u32_t *tail,u32_t hash[5])
     hash[i] = job->midstate[i];
   for(int c = 0;c < job->n_tail_chunks;c++)
     sha1_update((u32_t *)&tail[16 * c],hash);
+}
+
+
+//
+// step 4: job_set_nonce() --- describe the nonce that starts at the offset given to build_job()
+//
+//   nonce_len digits in base radix; nonce byte i = nonce_base[i] + digit i; hit = zero_bits trailing zero bits
+//   returns 0 on success, -1 on bad values (the nonce must fit in the tail, bytes must stay <= 255)
+//
+
+__attribute__((unused))
+static int job_set_nonce(search_job_t *job,int nonce_len,int radix,const u08_t *nonce_base,int zero_bits)
+{
+  if(nonce_len < 1 || nonce_len > MAX_NONCE_LEN || job->nonce_pos + nonce_len > job->tail_file_size)
+  {
+    fprintf(stderr,"job_set_nonce: the nonce must have 1..%d bytes and end inside the file\n",MAX_NONCE_LEN);
+    return -1;
+  }
+  if(radix < 2 || radix > 256 || zero_bits < 1 || zero_bits > 32)
+  {
+    fprintf(stderr,"job_set_nonce: radix must be 2..256 and zero_bits 1..32\n");
+    return -1;
+  }
+  for(int i = 0;i < nonce_len;i++)
+    if((int)nonce_base[i] + radix - 1 > 255)
+    {
+      fprintf(stderr,"job_set_nonce: nonce_base[%d] + radix - 1 does not fit in a byte\n",i);
+      return -1;
+    }
+  job->nonce_len = nonce_len;
+  job->radix = radix;
+  for(int i = 0;i < nonce_len;i++)
+    job->nonce_base[i] = nonce_base[i];
+  job->zero_bits = zero_bits;
+  return 0;
+}
+
+
+//
+// step 4: job_enable_crc() (J1) --- the 4 bytes at file offset crc_offset hold the CRC of the bytes [cover_start, crc_offset)
+//
+//   for a PNG chunk: cover_start = offset of the 4-byte chunk type, crc_offset = offset just after the chunk data
+//   the CRC must be inside the tail; if its coverage starts before the tail, that part is computed here ONCE
+//
+
+__attribute__((unused))
+static int job_enable_crc(const file_buf_t *f,long cover_start,long crc_offset,search_job_t *job)
+{
+  long start = job->tail_file_offset;
+
+  if(crc_offset < start || crc_offset + 4 > f->size || cover_start > crc_offset)
+  {
+    fprintf(stderr,"job_enable_crc: the CRC must be inside the tail\n");
+    return -1;
+  }
+  job->crc_pos = (int)(crc_offset - start);
+  if(cover_start >= start)
+  { // everything the CRC covers is inside the tail
+    job->crc_from = (int)(cover_start - start);
+    job->crc_init = 0xFFFFFFFFu;
+  }
+  else
+  { // part of it is before the tail and never changes: precompute it (like the midstate, but for the CRC)
+    job->crc_from = 0;
+    job->crc_init = update_png_crc(0xFFFFFFFFu,(const char *)&f->data[cover_start],(int)(start - cover_start));
+  }
+  return 0;
+}
+
+
+//
+// step 4: apply_counter() --- write the nonce (and CRC) for a winning counter back into the file buffer
+//
+// engines only return counters; this turns a counter into the final file bytes (save it with a write in step 5)
+//
+
+__attribute__((unused))
+static void apply_counter(const search_job_t *job,u64_t counter,file_buf_t *f)
+{
+  u32_t tail[MAX_TAIL_CHUNKS * 16];
+
+  for(int i = 0;i < MAX_TAIL_CHUNKS * 16;i++)
+    tail[i] = job->tail[i];
+  write_nonce(job,tail,counter);
+  for(int pos = 0;pos < job->tail_file_size;pos++)
+    f->data[job->tail_file_offset + pos] = (u08_t)tail_get_byte(tail,pos);
 }
 
 #endif
