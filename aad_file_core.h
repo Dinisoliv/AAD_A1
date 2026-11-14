@@ -1,0 +1,146 @@
+//
+// AAD_A1 --- common part: file I/O core (step 2: full SHA1 of a file)
+//
+// requires: <stdio.h>, <stdlib.h>, aad_data_types.h, aad_sha1_cpu.h
+//
+
+#ifndef AAD_FILE_CORE
+#define AAD_FILE_CORE
+
+#define FILE_EXTRA_BYTES 64 // room after the file data, for later changes (e.g. inserting a PDF comment)
+
+
+//
+// a whole file in memory
+//
+
+typedef struct
+{
+  u08_t *data; // the file bytes (allocated size: size + FILE_EXTRA_BYTES)
+  long size;   // the file size in bytes
+}
+file_buf_t;
+
+
+//
+// load_file(): read a whole file into memory
+//
+// returns 0 on success, -1 on failure; on success, free(f->data) when done
+//
+
+__attribute__((unused))
+static int load_file(const char *file_name,file_buf_t *f)
+{
+  FILE *fp;
+
+  f->data = NULL;
+  f->size = 0;
+  fp = fopen(file_name,"rb");
+  if(fp == NULL)
+  {
+    fprintf(stderr,"load_file(\"%s\"): unable to open the file\n",file_name);
+    return -1;
+  }
+  // find the file size: jump to the end, ask the position, jump back
+  if(fseek(fp,0L,SEEK_END) != 0 || (f->size = ftell(fp)) < 0 || fseek(fp,0L,SEEK_SET) != 0)
+  {
+    fprintf(stderr,"load_file(\"%s\"): unable to get the file size\n",file_name);
+    fclose(fp);
+    return -1;
+  }
+  // allocate and read everything in one go
+  f->data = (u08_t *)malloc((size_t)f->size + FILE_EXTRA_BYTES);
+  if(f->data == NULL)
+  {
+    fprintf(stderr,"load_file(\"%s\"): out of memory\n",file_name);
+    fclose(fp);
+    return -1;
+  }
+  if(fread(f->data,1,(size_t)f->size,fp) != (size_t)f->size)
+  {
+    fprintf(stderr,"load_file(\"%s\"): read error\n",file_name);
+    free(f->data);
+    f->data = NULL;
+    fclose(fp);
+    return -1;
+  }
+  fclose(fp);
+  return 0;
+}
+
+
+//
+// bytes_to_words(): 64 bytes -> 16 big-endian 32-bit words (what SHA1 expects)
+//
+// bytes 12 34 56 78 must become the number 0x12345678 (big-endian),
+// so the first byte goes to the top 8 bits, the last byte to the bottom 8 bits
+//
+
+static inline void bytes_to_words(const u08_t *bytes,u32_t words[16])
+{
+  for(int i = 0;i < 16;i++)
+    words[i] = ((u32_t)bytes[4 * i + 0] << 24) |
+               ((u32_t)bytes[4 * i + 1] << 16) |
+               ((u32_t)bytes[4 * i + 2] <<  8) |
+               ((u32_t)bytes[4 * i + 3]      );
+}
+
+
+//
+// sha1_buffer(): the complete SHA1 of size bytes (initial values + all chunks + padding)
+//
+// padding rule (RFC 3174, section 4):
+//   message bytes, then 0x80, then zeros until (length % 64) == 56, then the message length IN BITS as an
+//   8-byte big-endian number; the total is a multiple of 64, so the last 1 or 2 chunks are built in last[]
+//
+
+__attribute__((unused))
+static void sha1_buffer(const u08_t *data,long size,u32_t hash[5])
+{
+  u08_t last[128]; // at most 2 chunks: up to 63 remaining bytes + 1 (0x80) + 8 (length) = 72 > 64
+  u32_t words[16];
+  long i;
+  int n;
+
+  // 1. initial hash values
+  hash[0] = initial_H0;
+  hash[1] = initial_H1;
+  hash[2] = initial_H2;
+  hash[3] = initial_H3;
+  hash[4] = initial_H4;
+  // 2. every COMPLETE 64-byte chunk of the file
+  for(i = 0;i + 64 <= size;i += 64)
+  {
+    bytes_to_words(&data[i],words);
+    sha1_update(words,hash);
+  }
+  // 3. the remaining 0..63 bytes + padding
+  n = 0;
+  for(;i < size;i++)
+    last[n++] = data[i];
+  last[n++] = 0x80;                                   // one 1 bit followed by seven 0 bits
+  while(n % 64 != 56)
+    last[n++] = 0x00;                                 // zeros until 8 bytes are left in the chunk
+  for(int shift = 56;shift >= 0;shift -= 8)
+    last[n++] = (u08_t)(((u64_t)size * 8u) >> shift); // size in bits, most significant byte first
+  // 4. the last 1 or 2 chunks
+  for(int j = 0;j < n;j += 64)
+  {
+    bytes_to_words(&last[j],words);
+    sha1_update(words,hash);
+  }
+}
+
+
+//
+// sha1_to_hex(): the 5 hash words as the 40 hexadecimal digits printed by sha1sum
+//
+
+__attribute__((unused))
+static void sha1_to_hex(const u32_t hash[5],char hex[41])
+{
+  for(int i = 0;i < 5;i++)
+    sprintf(&hex[8 * i],"%08x",hash[i]);
+}
+
+#endif
