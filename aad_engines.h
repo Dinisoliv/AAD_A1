@@ -1,0 +1,44 @@
+//
+// AAD_A1 --- the list of engines (N1): the search program, the tests and the benchmark pick engines from here
+//
+// to add an engine: include its header and add one line { "name", function, batch } to engines[]
+// (Group 1: avx, avx2, avx512f, neon, openmp ...   Group 2: cuda, ...)
+//
+// batch = how many counters per engine call: big enough that the call overhead is negligible, small enough
+//         that the caller can check the clock / print progress often (2^20 is ~0.1 s for the scalar engine)
+//
+
+#ifndef AAD_ENGINES
+#define AAD_ENGINES
+
+#include "aad_engine_scalar.h"
+
+typedef struct
+{
+  const char *name;
+  search_engine_t fn;
+  u64_t batch;
+}
+engine_info_t;
+
+static const engine_info_t engines[] =
+{
+  { "scalar", search_scalar, 1ul << 20 },
+};
+
+#define N_ENGINES ((int)(sizeof(engines) / sizeof(engines[0])))
+
+__attribute__((unused))
+static const engine_info_t *find_engine(const char *name)
+{
+  for(int i = 0;i < N_ENGINES;i++)
+    if(strcmp(engines[i].name,name) == 0)
+      return &engines[i];
+  fprintf(stderr,"unknown engine \"%s\"; available:",name);
+  for(int i = 0;i < N_ENGINES;i++)
+    fprintf(stderr," %s",engines[i].name);
+  fprintf(stderr,"\n");
+  return NULL;
+}
+
+#endif

@@ -13,7 +13,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 
 | Part | Done | In progress | Todo | Who |
 |---|---|---|---|---|
-| Common part | 2 of 6 tasks (File I/O core, engine interface) | 1 (tests) | 3 | Rafael |
+| Common part | 3 of 6 tasks (File I/O core, engine interface, scalar engine) | 1 (tests) | 2 | Rafael |
 | Group 1: CPU SIMD line | 0 of 8 | 0 | 8 | Rafael (some) + colleague |
 | Group 2: GPU line | 0 of 8 | 0 | 8 | (to define) |
 | Unassigned | 0 of 2 | 0 | 2 | |
@@ -29,6 +29,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | 2026-11-14 | Rafael | Common part step 3: midstate + tail | `Add midstate and tail template (search_job_t) with test` |
 | 2026-11-14 | Rafael | Progress log organised by part | `Organise progress log by common part, group 1 and group 2` |
 | 2026-11-14 | Rafael | Common part step 4: engine interface + nonce | `Add engine interface with nonce writer, odometer and PNG CRC` |
+| 2026-11-14 | Rafael | Common part step 5: scalar engine + search program | `Add scalar engine, PPM front-end and sha1_search program` |
 
 ---
 
@@ -36,10 +37,10 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 
 | Task (`WORK_PLAN.md`) | Status | Step | Files |
 |---|---|---|---|
-| File I/O core | ✅ read file, SHA1 + padding, midstate + tail, `apply_counter` (saving the file: step 5) | 2, 3, 4 | `aad_file_core.h`, `sha1_file.c`, `test_midstate.c` |
+| File I/O core | ✅ read file, SHA1 + padding, midstate + tail, `apply_counter`, `save_file` | 2, 3, 4, 5 | `aad_file_core.h`, `sha1_file.c`, `test_midstate.c` |
 | Engine interface + `write_nonce` | ✅ (to confirm with Dinis: GPU uses it) | 4 | `aad_search.h`, `test_nonce.c` |
-| Scalar engine | ⏳ | 5 | |
-| Correctness tests | 🔄 per-step tests exist (`sha1_file`, `test_midstate`, `test_nonce`); shared test program in step 6 | 6 | |
+| Scalar engine | ✅ | 5 | `aad_engine_scalar.h`, `aad_engines.h`, `aad_formats.h`, `sha1_search.c` |
+| Correctness tests | ⏳ next; per-step tests exist (`sha1_file`, `test_midstate`, `test_nonce`); shared test program in step 6 | 6 | |
 | Benchmark harness | ⬜ | 7 | |
 | Build setup | ⬜ (compile commands below for now) | 8 | |
 
@@ -139,12 +140,44 @@ and keeps the hash `45f68fdc...00000000`; odometer + CRC agree. Not yet compiled
 
 **Commit:** `Add engine interface with nonce writer, odometer and PNG CRC`
 
+### Step 5: scalar engine + search program
+
+**What:** the first real search: one CPU core, no SIMD. The baseline for every other engine.
+
+**How:**
+- `search_scalar()` (`aad_engine_scalar.h`): copies the tail, `write_nonce(first)` once, then for each counter:
+  midstate → `sha1_update` on each tail chunk → hit if `(hash[4] & mask) == 0` → `next_nonce()`.
+  It never modifies `job->tail`, so many engines/threads can share one job.
+- `aad_engines.h`: the list of engines `{ name, function, batch }` and `find_engine()`.
+  New engines (avx, cuda, ...) = one header + one line in the list.
+- `aad_formats.h`: `prepare_ppm()` checks the P6 header (`%n` gives the header length) and the file size,
+  puts the nonce in the LSB of the last RGB bytes (radix 2, base `byte & 0xFE`); `prepare_file()` picks the front-end
+  by extension.
+- `sha1_search.c`: options `-e -z -s -o`; runs the engine on batches of 2^20 counters, prints progress every 10 s;
+  on a hit: `apply_counter`, **independent full `sha1_buffer` check of the whole file**, `save_file` to `NAME_final.ext`,
+  prints the hash like `sha1sum`.
+- `save_file()` added to `aad_file_core.h` (checks `fclose`, where a full disk shows up).
+
+**Decisions:**
+- L1: a minimal PPM front-end now (Group 1 extends it and adds PDF; Group 2 adds PNG + extra type).
+- M2: PPM nonce = the file bytes of the last chunk when there are 36..55 of them, so nonce + padding fit in ONE chunk
+  (one `sha1_update` per attempt, ~2x faster); otherwise 40 bytes. The example PPM gets 42 bytes, 1 chunk.
+- N1: one search program + a list of engines (file handling, output and benchmark written once).
+- O1: start at counter 0 by default, `-s` to choose (reproducible; split work by giving different starts).
+- P1: batches of 2^20, progress every 10 s, independent check before saving.
+
+**Test:** `./sha1_search -z 24 examples/example_frame_001.ppm` → hit in < 1 s, `sha1sum` of the output ends in `000000`;
+full 32-bit run: see Results.
+
+**Commit:** `Add scalar engine, PPM front-end and sha1_search program`
+
 ### How to build (until step 8 adds makefile targets)
 
 ```bash
 cc -march=native -Wall -Wextra -Wshadow -Werror -O3 sha1_file.c -o sha1_file
 cc -march=native -Wall -Wextra -Wshadow -Werror -O3 test_midstate.c -o test_midstate
 cc -march=native -Wall -Wextra -Wshadow -Werror -O3 test_nonce.c -o test_nonce
+cc -march=native -Wall -Wextra -Wshadow -Werror -O3 sha1_search.c -o sha1_search
 ```
 
 ---
@@ -153,8 +186,8 @@ cc -march=native -Wall -Wextra -Wshadow -Werror -O3 test_nonce.c -o test_nonce
 
 | Task | Type | Status | Who | Notes |
 |---|---|---|---|---|
-| PDF front-end | mandatory | ⬜ | | needs common steps 4–5 |
-| PPM front-end | mandatory | ⬜ | | needs common steps 4–5 |
+| PDF front-end | mandatory | ⬜ | | add `prepare_pdf()` to `aad_formats.h` |
+| PPM front-end | mandatory | 🔄 | Rafael | minimal version in `aad_formats.h` (LSB nonce, 1-chunk sizing); finds hits |
 | SIMD engine AVX / NEON | mandatory | ⬜ | | |
 | SIMD engine AVX2 / AVX-512 | optional | ⬜ | | |
 | OpenMP | recommended | ⬜ | | |
@@ -188,4 +221,11 @@ Self-referential files, harder searches (36+ bits, vanity endings), live dashboa
 
 ## Results
 
-(no measurements yet: attempts/min per engine and machine will be recorded here from step 7 on)
+Search runs (not yet the fixed-time benchmark of step 7):
+
+| Date | Machine | Engine | File | Bits | Attempts | Time | Attempts/min | Result |
+|---|---|---|---|---|---|---|---|---|
+| 2026-11-14 | Intel Xeon @ 2.10 GHz (cloud VM, 1 core) | scalar | `example_frame_001.ppm` (1 tail chunk) | 32 | 1,150,101,452 | 96.3 s | 7.2e8 | hit, counter 1150101451, SHA1 `c8577147ed9038976bfa23b9fba717f600000000` |
+
+Reproduce instantly: `./sha1_search -s 1150101451 examples/example_frame_001.ppm`.
+Expected time per 32-bit hit at this speed: 2^32 / (7.2e8 / 60) ≈ 6 minutes (this run was lucky).

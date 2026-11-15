@@ -70,6 +70,37 @@ static int load_file(const char *file_name,file_buf_t *f)
 
 
 //
+// step 5: save_file() --- write the whole buffer to a file
+//
+// returns 0 on success, -1 on failure
+//
+
+__attribute__((unused))
+static int save_file(const char *file_name,const file_buf_t *f)
+{
+  FILE *fp = fopen(file_name,"wb");
+
+  if(fp == NULL)
+  {
+    fprintf(stderr,"save_file(\"%s\"): unable to create the file\n",file_name);
+    return -1;
+  }
+  if(fwrite(f->data,1,(size_t)f->size,fp) != (size_t)f->size)
+  {
+    fprintf(stderr,"save_file(\"%s\"): write error\n",file_name);
+    fclose(fp);
+    return -1;
+  }
+  if(fclose(fp) != 0) // fclose() flushes the data: a full disk shows up here
+  {
+    fprintf(stderr,"save_file(\"%s\"): write error\n",file_name);
+    return -1;
+  }
+  return 0;
+}
+
+
+//
 // bytes_to_words(): 64 bytes -> 16 big-endian 32-bit words (what SHA1 expects)
 //
 // bytes 12 34 56 78 must become the number 0x12345678 (big-endian),
