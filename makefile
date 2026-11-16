@@ -39,6 +39,49 @@ CUDA_ARCH = sm_75
 
 
 #
+# AAD_A1 search programs (common part, step 8)
+#
+#   make                 build sha1_search, search_tests and sha1_file (the first target is the default one)
+#   make test            build and run the correctness tests (run after every change and for every new engine)
+#   make bench LABEL=x   3 x 60 s benchmark of ENGINE (default scalar) on BENCH_FILE, appended to results.csv
+#                        e.g.  make bench LABEL=thinkpad ENGINE=scalar BENCH_FILE=examples/example_frame_001.ppm
+#   make clean           remove every compiled program
+#
+# SEARCH_CFLAGS: the same strict flags as the teacher's programs; an engine that needs more (OpenMP: -fopenmp)
+#                adds them here, in one place
+# SEARCH_HEADERS: every header our programs include, so changing any of them rebuilds the programs
+#
+
+SEARCH_CFLAGS  = -march=native -Wall -Wextra -Wshadow -Werror -O3
+SEARCH_LIBS    = -lm
+SEARCH_HEADERS = aad_data_types.h aad_sha1.h aad_sha1_cpu.h aad_png_crc.h aad_search.h aad_file_core.h \
+                 aad_formats.h aad_engines.h aad_engine_scalar.h aad_bench.h makefile
+
+LABEL      = $(shell hostname)
+ENGINE     = scalar
+BENCH_FILE = examples/example_frame_001.ppm
+
+.PHONY:	all test bench clean
+
+all:	sha1_search search_tests sha1_file
+
+sha1_search:	sha1_search.c $(SEARCH_HEADERS)
+	cc $(SEARCH_CFLAGS) $< -o $@ $(SEARCH_LIBS)
+
+search_tests:	search_tests.c $(SEARCH_HEADERS)
+	cc $(SEARCH_CFLAGS) $< -o $@ $(SEARCH_LIBS)
+
+sha1_file:	sha1_file.c aad_data_types.h aad_sha1.h aad_sha1_cpu.h aad_file_core.h makefile
+	cc $(SEARCH_CFLAGS) $< -o $@
+
+test:	search_tests
+	./search_tests
+
+bench:	sha1_search
+	./sha1_search -B 60 -r 3 -m $(LABEL) -e $(ENGINE) -c results.csv $(BENCH_FILE)
+
+
+#
 # clean up
 #
 
@@ -47,6 +90,7 @@ clean:
 	rm -f sha1_cuda_test sha1_cuda_kernel.cubin
 	rm -f parse_png
 	rm -f a.out
+	rm -f sha1_search search_tests sha1_file test_midstate test_nonce
 
 
 #

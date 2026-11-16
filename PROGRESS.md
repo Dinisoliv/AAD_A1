@@ -13,7 +13,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 
 | Part | Done | In progress | Todo | Who |
 |---|---|---|---|---|
-| Common part | 5 of 6 tasks (File I/O core, engine interface, scalar engine, correctness tests, benchmark harness) | 0 | 1 | Rafael |
+| Common part | ✅ 6 of 6 tasks | 0 | 0 | Rafael |
 | Group 1: CPU SIMD line | 0 of 8 | 0 | 8 | Rafael (some) + colleague |
 | Group 2: GPU line | 0 of 8 | 0 | 8 | (to define) |
 | Unassigned | 0 of 2 | 0 | 2 | |
@@ -34,6 +34,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | 2026-11-15 | Rafael | Common part step 6: correctness tests | `Add search_tests: one test program for SHA1, midstate, nonce and all engines` |
 | 2026-11-16 | Rafael | Common part step 7: benchmark harness | `Add benchmark mode with median attempts/min, CSV output and RAPL energy` |
 | 2026-11-16 | Rafael | First report benchmark: scalar on the ThinkPad, with energy | `Add ThinkPad scalar benchmark results` |
+| 2026-11-16 | Rafael | Common part step 8: makefile targets — **common part complete** | `Add makefile targets for search programs, tests and benchmark` |
 
 ---
 
@@ -46,7 +47,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | Scalar engine | ✅ | 5 | `aad_engine_scalar.h`, `aad_engines.h`, `aad_formats.h`, `sha1_search.c` |
 | Correctness tests | ✅ `search_tests` (27 checks, ~0.5 s); every engine in `aad_engines.h` is compared with scalar automatically | 6 | `search_tests.c` |
 | Benchmark harness | ✅ `sha1_search -B` (energy tested on the ThinkPad: RAPL works) | 7 | `aad_bench.h`, `sha1_search.c` |
-| Build setup | ⏳ (compile commands below for now) | 8 | |
+| Build setup | ✅ `make`, `make test`, `make bench`, `make clean` | 8 | `makefile` |
 
 ### Common part: step details
 
@@ -236,12 +237,38 @@ Energy: tested on the ThinkPad (i7-8565U) after `sudo chmod a+r .../energy_uj`: 
 
 **Commit:** `Add benchmark mode with median attempts/min, CSV output and RAPL energy`
 
-### How to build (until step 8 adds makefile targets)
+### Step 8: build setup
+
+**What:** build, test and benchmark with `make`, and let new engines be added without new compile commands.
+
+**How (added to the teacher's `makefile`, nothing of his removed):**
+- `make` (or `make all`) builds `sha1_search`, `search_tests`, `sha1_file`. The `all` target is placed first because
+  `make` runs the first target: before, the first one was `clean`, so a plain `make` deleted programs instead of building.
+- `make test` builds and runs `search_tests`.
+- `make bench LABEL=thinkpad [ENGINE=scalar] [BENCH_FILE=...]` runs the report benchmark (3 x 60 s) into `results.csv`;
+  `LABEL` defaults to the computer's host name.
+- `make clean` also removes our programs (and the old `test_midstate`/`test_nonce`).
+- `SEARCH_CFLAGS` holds the teacher's strict flags once; an engine needing more (e.g. `-fopenmp`) adds them there.
+- `SEARCH_HEADERS` lists every header our programs include, so editing any header rebuilds what depends on it.
+
+**Decisions:**
+- AA1: one makefile (the teacher's, extended). My tools cannot write `makefile`, so it was delivered as `makefile.new`
+  and moved into place by hand (`mv makefile.new makefile`), which also keeps the tab characters `make` needs.
+- AB1: build + `test` + `bench` + `clean` targets. AC1: header dependencies. AD1: one `SEARCH_CFLAGS` variable.
+
+**Test:** `make` builds the 3 programs; `make test` → `ALL 27 CHECKS PASSED`; touching `aad_search.h` rebuilds exactly the
+2 programs that use it; a second `make` does nothing; `make clean` removes them; the teacher's `sha1_cpu_tests` and
+`parse_png` targets still work.
+
+**Commit:** `Add makefile targets for search programs, tests and benchmark`
+
+### How to build
 
 ```bash
-cc -march=native -Wall -Wextra -Wshadow -Werror -O3 sha1_file.c -o sha1_file
-cc -march=native -Wall -Wextra -Wshadow -Werror -O3 search_tests.c -o search_tests
-cc -march=native -Wall -Wextra -Wshadow -Werror -O3 sha1_search.c -o sha1_search
+make            # build sha1_search, search_tests, sha1_file
+make test       # run the 27 correctness checks
+make bench LABEL=thinkpad              # 3 x 60 s scalar benchmark -> results.csv
+./sha1_search examples/example_frame_001.ppm   # a real 32-bit search
 ```
 
 ---
