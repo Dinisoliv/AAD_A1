@@ -33,6 +33,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | 2026-11-15 | Rafael | Project folder deleted by mistake; restored from GitHub + local copies of step 5 | (no commit) |
 | 2026-11-15 | Rafael | Common part step 6: correctness tests | `Add search_tests: one test program for SHA1, midstate, nonce and all engines` |
 | 2026-11-16 | Rafael | Common part step 7: benchmark harness | `Add benchmark mode with median attempts/min, CSV output and RAPL energy` |
+| 2026-11-16 | Rafael | First report benchmark: scalar on the ThinkPad, with energy | `Add ThinkPad scalar benchmark results` |
 
 ---
 
@@ -44,7 +45,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | Engine interface + `write_nonce` | ✅ (to confirm with Dinis: GPU uses it) | 4 | `aad_search.h` |
 | Scalar engine | ✅ | 5 | `aad_engine_scalar.h`, `aad_engines.h`, `aad_formats.h`, `sha1_search.c` |
 | Correctness tests | ✅ `search_tests` (27 checks, ~0.5 s); every engine in `aad_engines.h` is compared with scalar automatically | 6 | `search_tests.c` |
-| Benchmark harness | ✅ `sha1_search -B` (energy part not yet tested on a machine with RAPL) | 7 | `aad_bench.h`, `sha1_search.c` |
+| Benchmark harness | ✅ `sha1_search -B` (energy tested on the ThinkPad: RAPL works) | 7 | `aad_bench.h`, `sha1_search.c` |
 | Build setup | ⏳ (compile commands below for now) | 8 | |
 
 ### Common part: step details
@@ -229,7 +230,7 @@ tests every engine added to `aad_engines.h`. It replaces `test_midstate.c` and `
 
 **Test:** `./sha1_search -B 5 -r 3 -m cloud-vm -c /tmp/r.csv examples/example_frame_001.ppm`: 3 runs within 1 % of each other,
 3 CSV lines; search mode and `search_tests` unchanged (`ALL 27 CHECKS PASSED`).
-Energy reading not yet tested (the cloud VM has no RAPL): first real test on the ThinkPad.
+Energy: tested on the ThinkPad (i7-8565U) after `sudo chmod a+r .../energy_uj`: ~39 W, 2.86e5 attempts/J.
 
 **For the report:** `./sha1_search -B 60 -r 3 -m LABEL -c results.csv FILE` for each engine and machine.
 
@@ -256,7 +257,7 @@ cc -march=native -Wall -Wextra -Wshadow -Werror -O3 sha1_search.c -o sha1_search
 | OpenMP | recommended | ⬜ | | |
 | Server + clients | recommended | ⬜ | | |
 | Other framework | optional | ⬜ | | |
-| Energy: CPU | recommended | ⬜ | | |
+| Energy: CPU | recommended | 🔄 | Rafael | RAPL measurement in the harness works (scalar on ThinkPad); other CPU engines to measure |
 
 ## Group 2: GPU line
 
@@ -298,5 +299,8 @@ Benchmarks (`sha1_search -B`, median of the runs):
 | Date | Label | Machine | Engine | File (tail chunks) | Runs | Attempts/min | Attempts/s | Energy |
 |---|---|---|---|---|---|---|---|---|
 | 2026-11-16 | cloud-vm | Intel Xeon @ 2.10 GHz (2 cores) | scalar | `example_frame_001.ppm` (1) | 3 x 5 s | 7.48e8 | 1.25e7 | NA (no RAPL) |
+| 2026-11-16 | thinkpad | Intel Core i7-8565U @ 1.80 GHz (8 cores) | scalar | `example_frame_001.ppm` (1) | 3 x 60 s | 6.71e8 | 1.12e7 | 39.2 W, 2.86e5 attempts/J |
 
-(5 s test runs; the report numbers should use `-B 60 -r 3`.)
+cloud-vm: 5 s test runs. thinkpad: report-quality runs (`-B 60 -r 3`, raw data in `results.csv`); runs within 0.4 % of each other;
+≈ 6.4 min and ≈ 15 kJ per 32-bit hit; power is the whole CPU package (other cores, integrated GPU), not only this program;
+one run found a real 32-bit hit by chance. Laptop power profile not recorded (Balanced vs Performance may change the result).

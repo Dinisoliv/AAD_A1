@@ -1,0 +1,4 @@
+date,label,machine,engine,file,tail_chunks,zero_bits,seconds,attempts,attempts_per_min,hits,energy_J,attempts_per_J
+2026-11-16 13:53,thinkpad,"Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz (8 cores)",scalar,examples/example_frame_001.ppm,1,32,60.061,672137216,671449145,0,2376.805,282790
+2026-11-16 13:53,thinkpad,"Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz (8 cores)",scalar,examples/example_frame_001.ppm,1,32,60.093,672137216,671093001,1,2282.997,294410
+2026-11-16 13:53,thinkpad,"Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz (8 cores)",scalar,examples/example_frame_001.ppm,1,32,60.073,674234368,673409570,0,2354.362,286377
