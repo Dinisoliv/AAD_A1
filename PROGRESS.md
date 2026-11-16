@@ -13,7 +13,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 
 | Part | Done | In progress | Todo | Who |
 |---|---|---|---|---|
-| Common part | 3 of 6 tasks (File I/O core, engine interface, scalar engine) | 1 (tests) | 2 | Rafael |
+| Common part | 4 of 6 tasks (File I/O core, engine interface, scalar engine, correctness tests) | 0 | 2 | Rafael |
 | Group 1: CPU SIMD line | 0 of 8 | 0 | 8 | Rafael (some) + colleague |
 | Group 2: GPU line | 0 of 8 | 0 | 8 | (to define) |
 | Unassigned | 0 of 2 | 0 | 2 | |
@@ -30,6 +30,8 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | 2026-11-14 | Rafael | Progress log organised by part | `Organise progress log by common part, group 1 and group 2` |
 | 2026-11-14 | Rafael | Common part step 4: engine interface + nonce | `Add engine interface with nonce writer, odometer and PNG CRC` |
 | 2026-11-14 | Rafael | Common part step 5: scalar engine + search program | `Add scalar engine, PPM front-end and sha1_search program` |
+| 2026-11-15 | Rafael | Project folder deleted by mistake; restored from GitHub + local copies of step 5 | (no commit) |
+| 2026-11-15 | Rafael | Common part step 6: correctness tests | `Add search_tests: one test program for SHA1, midstate, nonce and all engines` |
 
 ---
 
@@ -37,11 +39,11 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 
 | Task (`WORK_PLAN.md`) | Status | Step | Files |
 |---|---|---|---|
-| File I/O core | ✅ read file, SHA1 + padding, midstate + tail, `apply_counter`, `save_file` | 2, 3, 4, 5 | `aad_file_core.h`, `sha1_file.c`, `test_midstate.c` |
-| Engine interface + `write_nonce` | ✅ (to confirm with Dinis: GPU uses it) | 4 | `aad_search.h`, `test_nonce.c` |
+| File I/O core | ✅ read file, SHA1 + padding, midstate + tail, `apply_counter`, `save_file` | 2, 3, 4, 5 | `aad_file_core.h`, `sha1_file.c` |
+| Engine interface + `write_nonce` | ✅ (to confirm with Dinis: GPU uses it) | 4 | `aad_search.h` |
 | Scalar engine | ✅ | 5 | `aad_engine_scalar.h`, `aad_engines.h`, `aad_formats.h`, `sha1_search.c` |
-| Correctness tests | ⏳ next; per-step tests exist (`sha1_file`, `test_midstate`, `test_nonce`); shared test program in step 6 | 6 | |
-| Benchmark harness | ⬜ | 7 | |
+| Correctness tests | ✅ `search_tests` (27 checks, ~0.5 s); every engine in `aad_engines.h` is compared with scalar automatically | 6 | `search_tests.c` |
+| Benchmark harness | ⏳ | 7 | |
 | Build setup | ⬜ (compile commands below for now) | 8 | |
 
 ### Common part: step details
@@ -102,7 +104,7 @@ instead of hashing the whole file.
 - E1: fixed maximum of 4 tail chunks inside the struct (no `malloc`; easy to copy per thread/engine).
 - `aad_search.h` is separate from `aad_file_core.h` so that engines (and CUDA code) can use the job without the file code.
 
-**Test:** `./test_midstate FILE... 2>/dev/null`: for every nonce position in the last 300 bytes of each example file,
+**Test** (now part of `search_tests`, step 6): `./test_midstate FILE... 2>/dev/null`: for every nonce position in the last 300 bytes of each example file,
 `job_hash()` equals `sha1_buffer()` (1 to 4 tail chunks), positions needing more than 4 chunks are rejected,
 and the byte helpers round-trip correctly.
 
@@ -133,7 +135,7 @@ and the byte helpers round-trip correctly.
 - J1: PNG CRC handled inside the job (every engine supports PNG for free; no cost for PDF/PPM).
 - K1: `zero_bits` in the job (fast tests with fewer bits).
 
-**Test:** `./test_nonce` (from AAD_A1): `hit_mask` values; teacher's PDF template + counter `004051364713` gives
+**Test** (now part of `search_tests`, step 6): `./test_nonce` (from AAD_A1): `hit_mask` values; teacher's PDF template + counter `004051364713` gives
 `f04350e8...00000000` and `apply_counter` rebuilds `deti_4_2_37_final.pdf` byte by byte; odometer = divisions for PDF
 (carries, wrap-around) and PPM (40 bits); PNG: rewriting the teacher's `tEXt` text recomputes exactly its CRC
 and keeps the hash `45f68fdc...00000000`; odometer + CRC agree. Not yet compiled with `nvcc` (no CUDA machine used yet).
@@ -171,12 +173,41 @@ full 32-bit run: see Results.
 
 **Commit:** `Add scalar engine, PPM front-end and sha1_search program`
 
+### Step 6: correctness tests
+
+**What:** one program, `search_tests`, that checks the whole common part in about half a second and automatically
+tests every engine added to `aad_engines.h`. It replaces `test_midstate.c` and `test_nonce.c`.
+
+**How (6 sections, 27 checks):**
+1. `sha1_buffer()` = the real `sha1sum` program, for 27 sizes (all padding edges: 55/56, 63/64/65, 119/120, ...,
+   up to 100001 bytes; fixed-seed pseudo-random data, so every run is identical) and for the 6 example files.
+2. Midstate + tail = full SHA1 for every nonce position in the last 300 bytes of every example file;
+   positions needing more than 4 tail chunks are rejected.
+3. Byte helpers and `hit_mask()`.
+4. Teacher's examples: PDF template + `004051364713` = `f04350e8...00000000`; the scalar engine finds exactly that counter;
+   `apply_counter()` rebuilds the final PDF byte by byte; PDF odometer carries/wrap-around; PNG `tEXt` CRC recomputed exactly.
+5. PPM front-end: the example gets a 42-bit nonce in 1 tail chunk; a 4x4 image (59 bytes) gets 40 bits in 2 chunks;
+   a PDF, a P5 file and a truncated P6 are rejected.
+6. Engines: scalar searches 2^21 counters with 16 zero bits on a 1-chunk and a 2-chunk PPM (~32 hits each);
+   every hit is verified with a full SHA1 of the modified file; **every other engine must return exactly the same hits**.
+
+**Decisions:**
+- Q1: one test program (one command, one "ALL ... PASSED").
+- R1: new engines are compared with scalar on the same counters (catches missed hits, not only wrong ones).
+  Checked on purpose: a fake engine that skips 1 counter in 4 (like a broken SIMD lane) fails both engine checks.
+- S1: compare with the real `sha1sum` program (independent proof, not just self-consistency).
+- T1: all edge cases above.
+- `.gitignore`: compiled programs (`sha1_file`, `sha1_search`, `search_tests`, `test_midstate`, `test_nonce`) are no longer committed.
+
+**Test:** `./search_tests` → `ALL 27 CHECKS PASSED`.
+
+**Commit:** `Add search_tests: one test program for SHA1, midstate, nonce and all engines`
+
 ### How to build (until step 8 adds makefile targets)
 
 ```bash
 cc -march=native -Wall -Wextra -Wshadow -Werror -O3 sha1_file.c -o sha1_file
-cc -march=native -Wall -Wextra -Wshadow -Werror -O3 test_midstate.c -o test_midstate
-cc -march=native -Wall -Wextra -Wshadow -Werror -O3 test_nonce.c -o test_nonce
+cc -march=native -Wall -Wextra -Wshadow -Werror -O3 search_tests.c -o search_tests
 cc -march=native -Wall -Wextra -Wshadow -Werror -O3 sha1_search.c -o sha1_search
 ```
 

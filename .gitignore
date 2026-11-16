@@ -3,6 +3,11 @@ sha1_cpu_tests
 sha1_cuda_test
 parse_png
 a.out
+sha1_file
+sha1_search
+search_tests
+test_midstate
+test_nonce
 *.o
 *.cubin
 *.wasm

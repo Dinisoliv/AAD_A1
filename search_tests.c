@@ -1,0 +1,470 @@
+//
+// AAD_A1 --- correctness tests for the common part (step 6): run after ANY change, and for every new engine
+//
+// compile: cc -march=native -Wall -Wextra -Wshadow -Werror -O3 search_tests.c -o search_tests
+// usage:   ./search_tests          (from the AAD_A1 folder: it uses the files in examples/ and the sha1sum program)
+//
+//   1. SHA1          sha1_buffer() = the real sha1sum program (S1), for all padding edge cases and the example files
+//   2. midstate      for every nonce position near the end of every example file, midstate + tail = full SHA1
+//   3. nonce         byte helpers, hit_mask(), odometer = divisions (carries, wrap-around)
+//   4. teacher       PDF template + counter 004051364713 = the teacher's final PDF; PNG tEXt CRC recomputed exactly
+//   5. PPM front-end 1-chunk and 2-chunk nonce sizing, bad files rejected
+//   6. engines (R1)  every engine in aad_engines.h finds EXACTLY the same hits as the scalar engine,
+//                    and every scalar hit is checked with a full SHA1 of the modified file
+//
+// a new engine is tested just by adding it to aad_engines.h and running this program again
+//
+
+#include <time.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include "aad_data_types.h"
+#include "aad_sha1_cpu.h"
+#include "aad_search.h"
+#include "aad_file_core.h"
+#include "aad_formats.h"
+#include "aad_engines.h"
+
+static int n_checks = 0,n_failed = 0;
+
+static void check(int ok,const char *what)
+{
+  n_checks++;
+  if(!ok)
+    n_failed++;
+  printf("  [%s] %s\n",ok ? " ok " : "FAIL",what);
+}
+
+static void section(const char *title)
+{
+  printf("%s\n",title);
+}
+
+
+//
+// helpers
+//
+
+static u32_t lcg_state = 2026u; // fixed seed: the "random" data is the same on every run (reproducible)
+
+static u08_t pseudo_random_byte(void)
+{
+  lcg_state = 3134521u * lcg_state + 1u;
+  return (u08_t)(lcg_state >> 23);
+}
+
+static int write_bytes(const char *file_name,const u08_t *data,long size)
+{
+  FILE *fp = fopen(file_name,"wb");
+  if(fp == NULL)
+    return -1;
+  int ok = (fwrite(data,1,(size_t)size,fp) == (size_t)size);
+  return (fclose(fp) == 0 && ok) ? 0 : -1;
+}
+
+// the hash printed by the real sha1sum program ("" if it could not be run)
+static void sha1sum_of_file(const char *file_name,char hex[41])
+{
+  char command[600];
+  snprintf(command,sizeof(command),"sha1sum '%s' 2>/dev/null",file_name);
+  hex[0] = '\0';
+  FILE *fp = popen(command,"r");
+  if(fp != NULL)
+  {
+    if(fread(hex,1,40,fp) != 40)
+      hex[0] = '\0';
+    hex[40] = '\0';
+    pclose(fp);
+  }
+}
+
+static long find_last(const file_buf_t *f,const char *text)
+{
+  long len = (long)strlen(text);
+  for(long p = f->size - len;p >= 0;p--)
+    if(memcmp(&f->data[p],text,(size_t)len) == 0)
+      return p;
+  return -1;
+}
+
+// next_nonce() repeated steps times must always equal write_nonce(start + k)
+static int odometer_agrees(const search_job_t *job,u64_t start,int steps)
+{
+  u32_t a[MAX_TAIL_CHUNKS * 16],b[MAX_TAIL_CHUNKS * 16];
+  memcpy(a,job->tail,sizeof(a));
+  memcpy(b,job->tail,sizeof(b));
+  write_nonce(job,a,start);
+  for(int k = 1;k <= steps;k++)
+  {
+    next_nonce(job,a);
+    write_nonce(job,b,start + (u64_t)k);
+    if(memcmp(a,b,sizeof(a)) != 0)
+      return 0;
+  }
+  return 1;
+}
+
+static const char *example_files[] =
+{
+  "examples/deti_4_2_37_original.pdf",
+  "examples/deti_4_2_37_template.pdf",
+  "examples/deti_4_2_37_final.pdf",
+  "examples/example_frame_001.ppm",
+  "examples/example_frame_001_original.png",
+  "examples/example_frame_001_final.png",
+};
+#define N_EXAMPLES ((int)(sizeof(example_files) / sizeof(example_files[0])))
+
+
+//
+// 1. SHA1 against the real sha1sum program
+//
+
+static void test_sha1(void)
+{
+  static const long sizes[] = { 0,1,2,3,4,54,55,56,57,58,62,63,64,65,66,118,119,120,121,127,128,129,1000,4095,4096,4097,100001 };
+  static u08_t data[100001];
+  char tmp[] = "/tmp/aad_search_tests_XXXXXX",mine[41],theirs[41],what[200];
+  u32_t hash[5];
+  int fd,wrong = 0;
+
+  section("1. SHA1 vs the sha1sum program");
+  fd = mkstemp(tmp);
+  if(fd < 0)
+  {
+    check(0,"cannot create a temporary file");
+    return;
+  }
+  close(fd);
+  for(int s = 0;s < (int)(sizeof(sizes) / sizeof(sizes[0]));s++)
+  {
+    for(long i = 0;i < sizes[s];i++)
+      data[i] = pseudo_random_byte();
+    if(write_bytes(tmp,data,sizes[s]) != 0)
+    {
+      wrong++;
+      continue;
+    }
+    sha1_buffer(data,sizes[s],hash);
+    sha1_to_hex(hash,mine);
+    sha1sum_of_file(tmp,theirs);
+    if(theirs[0] == '\0' || strcmp(mine,theirs) != 0)
+      wrong++;
+  }
+  unlink(tmp);
+  snprintf(what,sizeof(what),"%d sizes from 0 to 100001 bytes (every padding edge: 55/56, 63/64/65, 119/120, ...)",(int)(sizeof(sizes) / sizeof(sizes[0])));
+  check(wrong == 0,what);
+  for(int e = 0;e < N_EXAMPLES;e++)
+  {
+    file_buf_t f;
+    if(load_file(example_files[e],&f) != 0)
+    {
+      check(0,example_files[e]);
+      continue;
+    }
+    sha1_buffer(f.data,f.size,hash);
+    sha1_to_hex(hash,mine);
+    sha1sum_of_file(example_files[e],theirs);
+    snprintf(what,sizeof(what),"%s (%s)",example_files[e],theirs);
+    check(theirs[0] != '\0' && strcmp(mine,theirs) == 0,what);
+    free(f.data);
+  }
+}
+
+
+//
+// 2. midstate + tail at every nonce position near the end of every example file
+//
+
+static void test_midstate(void)
+{
+  char what[200];
+
+  section("2. midstate + tail = full SHA1, every nonce position in the last 300 bytes");
+  for(int e = 0;e < N_EXAMPLES;e++)
+  {
+    file_buf_t f;
+    search_job_t job;
+    u32_t full[5],fast[5];
+    int accepted = 0,rejected = 0,wrong = 0;
+
+    if(load_file(example_files[e],&f) != 0)
+    {
+      check(0,example_files[e]);
+      continue;
+    }
+    sha1_buffer(f.data,f.size,full);
+    // build_job() prints a message for every position that is too far from the end: silence stderr meanwhile
+    fflush(stderr);
+    FILE *saved = stderr;
+    FILE *null = fopen("/dev/null","w");
+    if(null != NULL)
+      stderr = null;
+    for(long off = (f.size > 300) ? f.size - 300 : 0;off < f.size;off++)
+    {
+      if(build_job(&f,off,&job) != 0)
+      {
+        rejected++;
+        continue;
+      }
+      accepted++;
+      job_hash(&job,job.tail,fast);
+      if(memcmp(full,fast,sizeof(full)) != 0)
+        wrong++;
+    }
+    if(null != NULL)
+    {
+      stderr = saved;
+      fclose(null);
+    }
+    snprintf(what,sizeof(what),"%s: %d positions ok, %d rejected (tail > %d chunks)",example_files[e],accepted - wrong,rejected,MAX_TAIL_CHUNKS);
+    check(wrong == 0 && accepted > 0 && rejected > 0,what);
+    free(f.data);
+  }
+}
+
+
+//
+// 3. nonce helpers
+//
+
+static void test_nonce_helpers(void)
+{
+  u32_t tail[MAX_TAIL_CHUNKS * 16];
+  int ok = 1;
+
+  section("3. nonce helpers");
+  memset(tail,0,sizeof(tail));
+  for(int pos = 0;pos < 64 * MAX_TAIL_CHUNKS;pos++)
+    tail_set_byte(tail,pos,(u32_t)(pos * 7 + 3));
+  for(int pos = 0;pos < 64 * MAX_TAIL_CHUNKS;pos++)
+    if(tail_get_byte(tail,pos) != ((u32_t)(pos * 7 + 3) & 0xFFu))
+      ok = 0;
+  tail[0] = 0;
+  tail_set_byte(tail,0,0x12); tail_set_byte(tail,1,0x34); tail_set_byte(tail,2,0x56); tail_set_byte(tail,3,0x78);
+  check(ok && tail[0] == 0x12345678u,"tail_set_byte/tail_get_byte round-trip; bytes 12 34 56 78 = word 0x12345678");
+  check(hit_mask(32) == 0xFFFFFFFFu && hit_mask(16) == 0xFFFFu && hit_mask(1) == 1u,"hit_mask(32/16/1)");
+}
+
+
+//
+// 4. the teacher's examples (also checks odometer carries on real jobs)
+//
+
+static void test_teacher_pdf(void)
+{
+  file_buf_t t,fin;
+  search_job_t job;
+  u32_t tail[MAX_TAIL_CHUNKS * 16],hash[5];
+  u08_t base[12];
+  char hex[41];
+  long p;
+
+  if(load_file("examples/deti_4_2_37_template.pdf",&t) != 0 || load_file("examples/deti_4_2_37_final.pdf",&fin) != 0)
+  {
+    check(0,"cannot load the example PDFs");
+    return;
+  }
+  p = find_last(&t,"startxref"); // "%NNNNNNNNNNNN\nstartxref": the 12 digits start 13 bytes before it
+  memset(base,'0',sizeof(base));
+  if(p < 13 || build_job(&t,p - 13,&job) != 0 || job_set_nonce(&job,12,10,base,32) != 0)
+  {
+    check(0,"build_job/job_set_nonce on the PDF template");
+    return;
+  }
+  memcpy(tail,job.tail,sizeof(tail));
+  write_nonce(&job,tail,4051364713ull);
+  job_hash(&job,tail,hash);
+  sha1_to_hex(hash,hex);
+  check(strcmp(hex,"f04350e83b1f1bb340ae2c81f7b9b10e00000000") == 0 && (hash[4] & hit_mask(32)) == 0u,
+        "PDF: template + counter 004051364713 = f04350e83b1f1bb340ae2c81f7b9b10e00000000, a 32-bit hit");
+  u64_t found[4];
+  int n = search_scalar(&job,4051364713ull - 5000u,10000u,found,4);
+  check(n == 1 && found[0] == 4051364713ull,"PDF: the scalar engine finds exactly that counter in a 10000-counter window");
+  apply_counter(&job,4051364713ull,&t);
+  check(t.size == fin.size && memcmp(t.data,fin.data,(size_t)t.size) == 0,"PDF: apply_counter() rebuilds deti_4_2_37_final.pdf byte by byte");
+  check(odometer_agrees(&job,999999000ull,2000) && odometer_agrees(&job,999999999999ull - 10u,20),
+        "PDF odometer = divisions (carry through 9 digits, wrap-around 999999999999 -> 0)");
+  free(t.data);
+  free(fin.data);
+}
+
+static void test_teacher_png(void)
+{
+  file_buf_t f;
+  search_job_t job;
+  long p = 8,type_pos = -1,text_end = -1;
+
+  if(load_file("examples/example_frame_001_final.png",&f) != 0)
+  {
+    check(0,"cannot load the example PNG");
+    return;
+  }
+  while(p + 12 <= f.size) // chunks: 4-byte length, 4-byte type, data, 4-byte CRC (after the 8-byte signature)
+  {
+    long len = ((long)f.data[p] << 24) | ((long)f.data[p + 1] << 16) | ((long)f.data[p + 2] << 8) | (long)f.data[p + 3];
+    if(memcmp(&f.data[p + 4],"tEXt",4) == 0)
+    {
+      type_pos = p + 4;
+      text_end = p + 8 + len;
+    }
+    p += 12 + len;
+  }
+  u08_t base[8] = { 0,0,0,0,0,0,0,0 };
+  u64_t value = 0;
+  for(int i = 0;text_end >= 8 && i < 8;i++)
+    value = (value << 8) | f.data[text_end - 8 + i];
+  if(text_end < 0 || build_job(&f,text_end - 8,&job) != 0 || job_set_nonce(&job,8,256,base,32) != 0 || job_enable_crc(&f,type_pos,text_end,&job) != 0)
+  {
+    check(0,"PNG: tEXt chunk / build_job / job_enable_crc");
+    free(f.data);
+    return;
+  }
+  u32_t tail[MAX_TAIL_CHUNKS * 16],hash[5];
+  char hex[41];
+  memcpy(tail,job.tail,sizeof(tail));
+  write_nonce(&job,tail,value); // rewrite the current text: nothing may change, so the CRC must come out identical
+  job_hash(&job,tail,hash);
+  sha1_to_hex(hash,hex);
+  check(memcmp(tail,job.tail,sizeof(tail)) == 0 && strcmp(hex,"45f68fdc554bebbe4543626b790ddab100000000") == 0,
+        "PNG: rewriting the tEXt text recomputes exactly its CRC; hash stays 45f68fdc554bebbe4543626b790ddab100000000");
+  check(odometer_agrees(&job,value - 1000u,2000),"PNG odometer + CRC = divisions + CRC (radix 256)");
+  free(f.data);
+}
+
+
+//
+// 5. PPM front-end
+//
+
+static const char small_ppm[] = "/tmp/aad_search_tests_small.ppm";
+
+static void test_ppm_front_end(void)
+{
+  file_buf_t f;
+  search_job_t job;
+  u08_t data[64];
+  int n;
+
+  section("5. PPM front-end");
+  // the example: 42 file bytes in the last chunk -> 42-bit nonce, ONE tail chunk
+  if(prepare_ppm("examples/example_frame_001.ppm",32,&f,&job) == 0)
+  {
+    check(job.nonce_len == 42 && job.radix == 2 && job.n_tail_chunks == 1,"example PPM: 42 LSB nonce, 1 tail chunk per attempt");
+    check(odometer_agrees(&job,(1ull << 20) - 3000u,6000),"example PPM odometer = divisions (radix 2)");
+    free(f.data);
+  }
+  else
+    check(0,"prepare_ppm on the example");
+  // a tiny 4x4 image: 11-byte header + 48 RGB bytes = 59 bytes -> 59 > 55, so 40-bit nonce and TWO tail chunks
+  n = snprintf((char *)data,sizeof(data),"P6\n4 4\n255\n");
+  for(int i = 0;i < 48;i++)
+    data[n + i] = pseudo_random_byte();
+  if(write_bytes(small_ppm,data,n + 48) == 0 && prepare_ppm(small_ppm,32,&f,&job) == 0)
+  {
+    check(job.nonce_len == 40 && job.n_tail_chunks == 2,"4x4 PPM (59 bytes): 40 LSB nonce, 2 tail chunks per attempt");
+    free(f.data);
+  }
+  else
+    check(0,"prepare_ppm on the 4x4 image");
+  // bad files must be rejected (silently here: the error messages are expected)
+  FILE *saved = stderr,*null = fopen("/dev/null","w");
+  if(null != NULL)
+    stderr = null;
+  int rejected = (prepare_ppm("examples/deti_4_2_37_final.pdf",32,&f,&job) != 0);
+  data[1] = '5'; // "P5" (grey-scale) is not supported
+  rejected = rejected && write_bytes("/tmp/aad_search_tests_bad.ppm",data,n + 48) == 0 && prepare_ppm("/tmp/aad_search_tests_bad.ppm",32,&f,&job) != 0;
+  data[1] = '6'; // right header but one byte missing
+  rejected = rejected && write_bytes("/tmp/aad_search_tests_bad.ppm",data,n + 47) == 0 && prepare_ppm("/tmp/aad_search_tests_bad.ppm",32,&f,&job) != 0;
+  if(null != NULL)
+  {
+    stderr = saved;
+    fclose(null);
+  }
+  unlink("/tmp/aad_search_tests_bad.ppm");
+  check(rejected,"rejects a PDF, a P5 file and a truncated P6 file");
+}
+
+
+//
+// 6. engines (R1)
+//
+
+static void test_engines_on(const char *file_name)
+{
+  enum { MAX_HITS = 256 };
+  static u64_t ref[MAX_HITS],got[MAX_HITS];
+  const u64_t first = 12345u,count = 1u << 21;
+  file_buf_t f;
+  search_job_t job;
+  char what[300];
+
+  if(prepare_ppm(file_name,16,&f,&job) != 0)
+  {
+    check(0,file_name);
+    return;
+  }
+  int n_ref = search_scalar(&job,first,count,ref,MAX_HITS);
+  int all_real = (n_ref > 0 && n_ref <= MAX_HITS);
+  for(int i = 0;i < n_ref && all_real;i++)
+  { // full, independent check of every hit: modified file -> sha1_buffer()
+    file_buf_t g = { (u08_t *)malloc((size_t)f.size),f.size };
+    u32_t hash[5];
+    memcpy(g.data,f.data,(size_t)f.size);
+    apply_counter(&job,ref[i],&g);
+    sha1_buffer(g.data,g.size,hash);
+    all_real = ((hash[4] & 0xFFFFu) == 0u);
+    free(g.data);
+  }
+  snprintf(what,sizeof(what),"scalar on %s (%d tail chunk%s): %d hits in %llu counters (~%.0f expected), each one verified with a full SHA1",
+           file_name,job.n_tail_chunks,(job.n_tail_chunks == 1) ? "" : "s",n_ref,(unsigned long long)count,(double)count / 65536.0);
+  check(all_real,what);
+  for(int e = 0;e < N_ENGINES;e++)
+  {
+    if(engines[e].fn == search_scalar)
+      continue;
+    memset(got,0,sizeof(got));
+    int n = engines[e].fn(&job,first,count,got,MAX_HITS);
+    snprintf(what,sizeof(what),"%s on %s: exactly the same %d hits as scalar",engines[e].name,file_name,n_ref);
+    check(n == n_ref && memcmp(got,ref,(size_t)n * sizeof(u64_t)) == 0,what);
+  }
+  free(f.data);
+}
+
+static void test_engines(void)
+{
+  char what[100];
+
+  snprintf(what,sizeof(what),"6. engines (%d registered), 16 zero bits",N_ENGINES);
+  section(what);
+  test_engines_on("examples/example_frame_001.ppm");
+  test_engines_on(small_ppm);
+  if(N_ENGINES == 1)
+    printf("  (only the scalar engine is registered: add engines to aad_engines.h and they are compared here automatically)\n");
+}
+
+
+int main(void)
+{
+  if(access("examples/deti_4_2_37_template.pdf",R_OK) != 0)
+  {
+    fprintf(stderr,"run this program from the AAD_A1 folder (it needs examples/)\n");
+    return 1;
+  }
+  test_sha1();
+  test_midstate();
+  test_nonce_helpers();
+  section("4. the teacher's examples");
+  test_teacher_pdf();
+  test_teacher_png();
+  test_ppm_front_end();
+  test_engines();
+  unlink(small_ppm);
+  if(n_failed == 0)
+    printf("ALL %d CHECKS PASSED\n",n_checks);
+  else
+    printf("%d OF %d CHECKS FAILED\n",n_failed,n_checks);
+  return n_failed != 0;
+}
