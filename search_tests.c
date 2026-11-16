@@ -10,6 +10,7 @@
 //   4. teacher       PDF template + counter 004051364713 = the teacher's final PDF; PNG tEXt CRC recomputed exactly
 //   5. PPM front-end 1-chunk and 2-chunk nonce sizing, bad files rejected
 //   6. engines (R1)  every engine in aad_engines.h finds EXACTLY the same hits as the scalar engine,
+//                    (in any order: SIMD lanes and GPU threads report hits out of order),
 //                    and every scalar hit is checked with a full SHA1 of the modified file
 //
 // a new engine is tested just by adding it to aad_engines.h and running this program again
@@ -392,6 +393,12 @@ static void test_ppm_front_end(void)
 // 6. engines (R1)
 //
 
+static int compare_u64(const void *a,const void *b)
+{
+  u64_t x = *(const u64_t *)a,y = *(const u64_t *)b;
+  return (x > y) - (x < y);
+}
+
 static void test_engines_on(const char *file_name)
 {
   enum { MAX_HITS = 256 };
@@ -427,7 +434,13 @@ static void test_engines_on(const char *file_name)
       continue;
     memset(got,0,sizeof(got));
     int n = engines[e].fn(&job,first,count,got,MAX_HITS);
-    snprintf(what,sizeof(what),"%s on %s: exactly the same %d hits as scalar",engines[e].name,file_name,n_ref);
+    // same SET of hits: sort first, because SIMD lanes / GPU threads find hits out of order
+    if(n == n_ref)
+    {
+      qsort(ref,(size_t)n,sizeof(u64_t),compare_u64);
+      qsort(got,(size_t)n,sizeof(u64_t),compare_u64);
+    }
+    snprintf(what,sizeof(what),"%s on %s: exactly the same %d hits as scalar (any order)",engines[e].name,file_name,n_ref);
     check(n == n_ref && memcmp(got,ref,(size_t)n * sizeof(u64_t)) == 0,what);
   }
   free(f.data);
