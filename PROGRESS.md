@@ -13,7 +13,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 
 | Part | Done | In progress | Todo | Who |
 |---|---|---|---|---|
-| Common part | 4 of 6 tasks (File I/O core, engine interface, scalar engine, correctness tests) | 0 | 2 | Rafael |
+| Common part | 5 of 6 tasks (File I/O core, engine interface, scalar engine, correctness tests, benchmark harness) | 0 | 1 | Rafael |
 | Group 1: CPU SIMD line | 0 of 8 | 0 | 8 | Rafael (some) + colleague |
 | Group 2: GPU line | 0 of 8 | 0 | 8 | (to define) |
 | Unassigned | 0 of 2 | 0 | 2 | |
@@ -32,6 +32,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | 2026-11-14 | Rafael | Common part step 5: scalar engine + search program | `Add scalar engine, PPM front-end and sha1_search program` |
 | 2026-11-15 | Rafael | Project folder deleted by mistake; restored from GitHub + local copies of step 5 | (no commit) |
 | 2026-11-15 | Rafael | Common part step 6: correctness tests | `Add search_tests: one test program for SHA1, midstate, nonce and all engines` |
+| 2026-11-16 | Rafael | Common part step 7: benchmark harness | `Add benchmark mode with median attempts/min, CSV output and RAPL energy` |
 
 ---
 
@@ -43,8 +44,8 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | Engine interface + `write_nonce` | ✅ (to confirm with Dinis: GPU uses it) | 4 | `aad_search.h` |
 | Scalar engine | ✅ | 5 | `aad_engine_scalar.h`, `aad_engines.h`, `aad_formats.h`, `sha1_search.c` |
 | Correctness tests | ✅ `search_tests` (27 checks, ~0.5 s); every engine in `aad_engines.h` is compared with scalar automatically | 6 | `search_tests.c` |
-| Benchmark harness | ⏳ | 7 | |
-| Build setup | ⬜ (compile commands below for now) | 8 | |
+| Benchmark harness | ✅ `sha1_search -B` (energy part not yet tested on a machine with RAPL) | 7 | `aad_bench.h`, `sha1_search.c` |
+| Build setup | ⏳ (compile commands below for now) | 8 | |
 
 ### Common part: step details
 
@@ -203,6 +204,37 @@ tests every engine added to `aad_engines.h`. It replaces `test_midstate.c` and `
 
 **Commit:** `Add search_tests: one test program for SHA1, midstate, nonce and all engines`
 
+### Step 7: benchmark harness
+
+**What:** measure attempts/min the same way for every engine, so scalar, SIMD and CUDA numbers are comparable.
+
+**How (`aad_bench.h`, used by `sha1_search -B`):**
+- Protocol: 1 s warm-up (not counted), then `-r` runs of `-B` seconds each; each run calls the engine on batches
+  until the time is up and counts the attempts; the **median** attempts/min is reported. Counters never repeat across runs.
+- Time: `CLOCK_MONOTONIC` (never jumps, unlike the time of day).
+- Energy: RAPL counters `/sys/class/powercap/intel-rapl:N/energy_uj` read before and after each run (all CPU packages,
+  handles the counter wrapping around) → watts and attempts/J; `NA` when not readable. This measures the whole CPU package,
+  not only this program.
+- Machine: CPU model from `/proc/cpuinfo` + number of cores, plus a user label (`-m thinkpad`).
+- CSV (`-c FILE`): one line per run, header written when the file is new:
+  `date,label,machine,engine,file,tail_chunks,zero_bits,seconds,attempts,attempts_per_min,hits,energy_J,attempts_per_J`.
+- Also prints the expected time per hit: 2^zero_bits / attempts per second.
+
+**Decisions:**
+- U1: benchmark mode inside `sha1_search` (same engines, front-ends and options; new engines need no extra code).
+- V1: fixed time + warm-up + median of repeats (a fixed number of attempts would last only a fraction of a second on a GPU).
+- X1: screen + optional CSV (all runs from both of us in one table, ready for the report).
+- Y1: RAPL energy when readable, `NA` otherwise (GPU energy: Group 2, e.g. `nvidia-smi`).
+- Z1: automatic CPU name + `-m` label.
+
+**Test:** `./sha1_search -B 5 -r 3 -m cloud-vm -c /tmp/r.csv examples/example_frame_001.ppm`: 3 runs within 1 % of each other,
+3 CSV lines; search mode and `search_tests` unchanged (`ALL 27 CHECKS PASSED`).
+Energy reading not yet tested (the cloud VM has no RAPL): first real test on the ThinkPad.
+
+**For the report:** `./sha1_search -B 60 -r 3 -m LABEL -c results.csv FILE` for each engine and machine.
+
+**Commit:** `Add benchmark mode with median attempts/min, CSV output and RAPL energy`
+
 ### How to build (until step 8 adds makefile targets)
 
 ```bash
@@ -252,7 +284,7 @@ Self-referential files, harder searches (36+ bits, vanity endings), live dashboa
 
 ## Results
 
-Search runs (not yet the fixed-time benchmark of step 7):
+Search runs:
 
 | Date | Machine | Engine | File | Bits | Attempts | Time | Attempts/min | Result |
 |---|---|---|---|---|---|---|---|---|
@@ -260,3 +292,11 @@ Search runs (not yet the fixed-time benchmark of step 7):
 
 Reproduce instantly: `./sha1_search -s 1150101451 examples/example_frame_001.ppm`.
 Expected time per 32-bit hit at this speed: 2^32 / (7.2e8 / 60) ≈ 6 minutes (this run was lucky).
+
+Benchmarks (`sha1_search -B`, median of the runs):
+
+| Date | Label | Machine | Engine | File (tail chunks) | Runs | Attempts/min | Attempts/s | Energy |
+|---|---|---|---|---|---|---|---|---|
+| 2026-11-16 | cloud-vm | Intel Xeon @ 2.10 GHz (2 cores) | scalar | `example_frame_001.ppm` (1) | 3 x 5 s | 7.48e8 | 1.25e7 | NA (no RAPL) |
+
+(5 s test runs; the report numbers should use `-B 60 -r 3`.)
