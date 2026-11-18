@@ -13,6 +13,7 @@
 
 #include "aad_engine_scalar.h"
 #include "aad_engine_simd.h"
+#include "aad_engine_openmp.h"
 
 typedef struct
 {
@@ -36,6 +37,10 @@ static const engine_info_t engines[] =
 #endif
 #if defined(__ARM_NEON)
   { "neon", search_neon, 1ul << 22 },
+#endif
+#ifdef _OPENMP
+  { "omp", search_omp, 1ul << 28 },
+  { "omp_scalar", search_omp_scalar, 1ul << 26 },
 #endif
 };
 

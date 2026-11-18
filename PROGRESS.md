@@ -14,7 +14,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | Part | Done | In progress | Todo | Who |
 |---|---|---|---|---|
 | Common part | ✅ 6 of 6 tasks | 0 | 0 | Rafael |
-| Group 1: CPU SIMD line | 2 of 8 | 3 | 3 | Rafael + Guilherme |
+| Group 1: CPU SIMD line | 2 of 8 | 4 | 2 | Rafael + Guilherme |
 | Group 2: GPU line | 0 of 8 | 0 | 8 | (to define) |
 | Unassigned | 0 of 2 | 0 | 2 | |
 | Planning | work plan + ideas list | | | Dinis |
@@ -37,6 +37,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | 2026-11-16 | Rafael | Common part step 8: makefile targets — **common part complete** | `Add makefile targets for search programs, tests and benchmark` |
 | 2026-11-18 | Guilherme | Group 1: SIMD engines avx + avx2 (+ avx512f, neon generated, not yet run) | `Add SIMD engine (avx, avx2, avx512f, neon) generated from one macro` |
 | 2026-11-18 | Guilherme | Group 1: PDF front-end; real 32-bit hit on the teacher's PDF | `Add PDF front-end: nonce comment before startxref` |
+| 2026-11-18 | Guilherme | Group 1: OpenMP engines (omp = threads x avx2, omp_scalar) + `make scaling` | `Add OpenMP engines and thread scaling target` |
 
 ---
 
@@ -283,7 +284,7 @@ make bench LABEL=thinkpad              # 3 x 60 s scalar benchmark -> results.cs
 | PPM front-end | mandatory | 🔄 | Rafael | minimal version in `aad_formats.h` (LSB nonce, 1-chunk sizing); finds hits |
 | SIMD engine AVX / NEON | mandatory | ✅ AVX · NEON compiled only on ARM, not yet run | Guilherme | `aad_engine_simd.h`; avx 1.53x scalar (i7-12700H, 5 s runs) |
 | SIMD engine AVX2 / AVX-512 | optional | 🔄 AVX2 ✅ · AVX-512 needs a machine with it | Guilherme | same macro; avx2 2.58x scalar |
-| OpenMP | recommended | ⬜ | | |
+| OpenMP | recommended | 🔄 engine ✅, quick scaling curve ✅, report runs with energy to do | Guilherme | `aad_engine_openmp.h`; 20 threads = 5.8x one thread, 14x scalar |
 | Server + clients | recommended | ⬜ | | |
 | Other framework | optional | ⬜ | | |
 | Energy: CPU | recommended | 🔄 | Rafael | RAPL measurement in the harness works (scalar on ThinkPad); other CPU engines to measure |
@@ -344,6 +345,42 @@ the PDF (radix 10: carries across lanes).
 **Real run:** `./sha1_search -e avx2 examples/deti_4_2_37_original.pdf` → counter 4051364713 (the teacher's own one,
 also searched from 0) after 78 s at 3.1e9 attempts/min; `sha1sum` = `f04350e83b1f1bb340ae2c81f7b9b10e00000000`;
 `pdfinfo` reads it (1 page, same as the original).
+
+### Group 1: OpenMP engines (omp, omp_scalar)
+
+**What:** many cores at once, each running a single-core engine: `omp` = threads x the best SIMD engine (avx2 here),
+`omp_scalar` = threads only (to separate the two speed-ups in the report).
+
+**How (`aad_engine_openmp.h`):**
+- One macro `DEFINE_OMP_ENGINE(NAME, inner engine)`; compiled only with `-fopenmp` (now in `SEARCH_CFLAGS`).
+- The range is cut into pieces of 2^16 counters; `#pragma omp parallel for schedule(dynamic)` hands them out.
+- Each piece calls the inner engine with a local hit buffer; hits are merged in a critical section, then sorted.
+- Threads: all hardware threads by default, or `OMP_NUM_THREADS=N`.
+- `make scaling LABEL=x [ENGINE=omp] [THREADS="..."]`: 3 x 20 s per thread count into `results.csv`,
+  thread count in the label (`x-t8`), so the CSV format is unchanged.
+
+**Decisions:**
+- OA: dynamic pieces, not a static equal split (the i7-12700H is hybrid: 6 P-cores with 2 threads each + 8 slower E-cores).
+- OB: local hit buffers + critical section (hits are rare; no locking in the hot loop).
+- OC: thread count from `OMP_NUM_THREADS` and recorded in the label (no new program option, no CSV change).
+
+**Test:** `make test` → `ALL 57 CHECKS PASSED` (omp and omp_scalar = scalar on both PPMs and the PDF, also on the awkward range);
+same with `OMP_NUM_THREADS=1`. 32-bit runs with `-e omp`: PDF → counter 4051364713 in 14.3 s, PPM → counter 1150101451
+in 4.8 s (both the smallest hits, as found by scalar/avx2 before: hits merged and sorted correctly).
+
+**Quick scaling curve** (i7-12700H, `example_frame_001.ppm`, `-B 4 -r 3`, median, power mode not recorded, threads not pinned):
+
+| Threads | 1 | 2 | 4 | 6 | 8 | 10 | 12 | 14 | 16 | 18 | 20 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| omp (x avx2), attempts/s | 4.46e7 | 8.92e7 | 1.47e8 | 2.00e8 | 2.03e8 | 2.21e8 | 2.37e8 | 2.57e8 | 2.58e8 | 2.58e8 | 2.60e8 |
+| omp speedup vs 1 thread | 1.00 | 2.00 | 3.29 | 4.47 | 4.54 | 4.94 | 5.31 | 5.76 | 5.77 | 5.78 | 5.82 |
+| omp_scalar, attempts/s | 1.82e7 | 3.37e7 | 5.88e7 | 7.70e7 | 8.61e7 | 9.67e7 | 1.05e8 | 1.15e8 | 1.11e8 | 1.08e8 | 1.04e8 |
+| omp_scalar speedup | 1.00 | 1.85 | 3.23 | 4.22 | 4.72 | 5.30 | 5.77 | 6.32 | 6.08 | 5.91 | 5.73 |
+
+Reading: 1 thread = the plain avx2 engine (no OpenMP overhead); best = 2.6e8/s = 1.56e10 attempts/min = **14x the scalar engine**
+(≈ 17 s per 32-bit hit). Far from 20x: the laptop lowers its clock as more cores are busy (power limit), E-cores are slower,
+and the 2nd thread of a P-core shares its SIMD units. To do: `make scaling` with RAPL readable (watts, attempts/J per thread count),
+on AC power, with the power profile recorded.
 
 ## Group 2: GPU line
 

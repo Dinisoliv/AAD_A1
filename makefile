@@ -52,16 +52,18 @@ CUDA_ARCH = sm_75
 # SEARCH_HEADERS: every header our programs include, so changing any of them rebuilds the programs
 #
 
-SEARCH_CFLAGS  = -march=native -Wall -Wextra -Wshadow -Werror -O3
+SEARCH_CFLAGS  = -march=native -Wall -Wextra -Wshadow -Werror -O3 -fopenmp
 SEARCH_LIBS    = -lm
 SEARCH_HEADERS = aad_data_types.h aad_sha1.h aad_sha1_cpu.h aad_png_crc.h aad_search.h aad_file_core.h \
-                 aad_formats.h aad_engines.h aad_engine_scalar.h aad_engine_simd.h aad_bench.h makefile
+                 aad_formats.h aad_engines.h aad_engine_scalar.h aad_engine_simd.h aad_engine_openmp.h \
+                 aad_bench.h makefile
 
 LABEL      = $(shell hostname)
 ENGINE     = scalar
 BENCH_FILE = examples/example_frame_001.ppm
+THREADS    = 1 2 4 6 8 10 12 14 16 18 20
 
-.PHONY:	all test bench clean
+.PHONY:	all test bench scaling clean
 
 all:	sha1_search search_tests sha1_file
 
@@ -79,6 +81,11 @@ test:	search_tests
 
 bench:	sha1_search
 	./sha1_search -B 60 -r 3 -m $(LABEL) -e $(ENGINE) -c results.csv $(BENCH_FILE)
+
+# OpenMP scaling curve: make scaling LABEL=x [ENGINE=omp] [THREADS="1 2 4"]; the thread count goes into the label
+scaling:	ENGINE = omp
+scaling:	sha1_search
+	for n in $(THREADS); do OMP_NUM_THREADS=$$n ./sha1_search -B 20 -r 3 -m $(LABEL)-t$$n -e $(ENGINE) -c results.csv $(BENCH_FILE) || exit 1; done
 
 
 #
