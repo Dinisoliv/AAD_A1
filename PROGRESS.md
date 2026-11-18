@@ -14,7 +14,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | Part | Done | In progress | Todo | Who |
 |---|---|---|---|---|
 | Common part | ✅ 6 of 6 tasks | 0 | 0 | Rafael |
-| Group 1: CPU SIMD line | 1 of 8 | 3 | 4 | Rafael + Guilherme |
+| Group 1: CPU SIMD line | 2 of 8 | 3 | 3 | Rafael + Guilherme |
 | Group 2: GPU line | 0 of 8 | 0 | 8 | (to define) |
 | Unassigned | 0 of 2 | 0 | 2 | |
 | Planning | work plan + ideas list | | | Dinis |
@@ -36,6 +36,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | 2026-11-16 | Rafael | First report benchmark: scalar on the ThinkPad, with energy | `Add ThinkPad scalar benchmark results` |
 | 2026-11-16 | Rafael | Common part step 8: makefile targets — **common part complete** | `Add makefile targets for search programs, tests and benchmark` |
 | 2026-11-18 | Guilherme | Group 1: SIMD engines avx + avx2 (+ avx512f, neon generated, not yet run) | `Add SIMD engine (avx, avx2, avx512f, neon) generated from one macro` |
+| 2026-11-18 | Guilherme | Group 1: PDF front-end; real 32-bit hit on the teacher's PDF | `Add PDF front-end: nonce comment before startxref` |
 
 ---
 
@@ -278,7 +279,7 @@ make bench LABEL=thinkpad              # 3 x 60 s scalar benchmark -> results.cs
 
 | Task | Type | Status | Who | Notes |
 |---|---|---|---|---|
-| PDF front-end | mandatory | ⬜ | | add `prepare_pdf()` to `aad_formats.h` |
+| PDF front-end | mandatory | ✅ | Guilherme | `prepare_pdf()` in `aad_formats.h`; 32-bit hit, `pdfinfo` OK |
 | PPM front-end | mandatory | 🔄 | Rafael | minimal version in `aad_formats.h` (LSB nonce, 1-chunk sizing); finds hits |
 | SIMD engine AVX / NEON | mandatory | ✅ AVX · NEON compiled only on ARM, not yet run | Guilherme | `aad_engine_simd.h`; avx 1.53x scalar (i7-12700H, 5 s runs) |
 | SIMD engine AVX2 / AVX-512 | optional | 🔄 AVX2 ✅ · AVX-512 needs a machine with it | Guilherme | same macro; avx2 2.58x scalar |
@@ -317,6 +318,33 @@ avx2 4.46e7/s (2.58x). Teacher's `sha1_cpu_tests` on the same machine: avx 3.31e
 reaches ~80 % / ~73 % of the raw chunk rate; the rest is the per-lane odometer and nonce-word copy (tuning idea:
 copy only the words the odometer actually changed). Report-quality runs (`make bench`, 3 x 60 s, with RAPL) still to do.
 
+### Group 1: PDF front-end
+
+**What:** `sha1_search FILE.pdf` works: a comment line with a 12-digit nonce is inserted just before the last `startxref`.
+
+**How (`prepare_pdf()` in `aad_formats.h`):**
+- Checks `%PDF-` and a `startxref` at the start of a line (the last one, so files with incremental updates work too).
+- Inserts `%` + F spaces + 12 digits + `\n` at the start of that line (safe: the number after `startxref` points to the
+  xref table, which is earlier in the file). Nonce: radix 10, base `'0'` (10^12 ≈ 2^40 counters).
+- New helpers: `find_last()` (moved from `search_tests.c`) and `file_insert()` (`realloc` + `memmove`; the comment can
+  be up to 77 bytes, more than the 64 spare bytes of `load_file()`).
+- `prepare_file()` picks it for `.pdf`.
+
+**Decisions:**
+- PA: F (0..63 filler spaces) is the smallest value that puts digits + the rest of the file + padding in ONE tail chunk
+  (like the PPM's M2); F = 0 for the teacher's PDF, so our output has exactly the teacher's template layout.
+- PB: an existing `%` + spaces + 12 `[0-9N]` line before `startxref` (teacher's template, our own `_final.pdf`) is reused,
+  nothing inserted.
+
+**Test:** `make test` → `ALL 45 CHECKS PASSED`. New section 5b: the original PDF + counter `004051364713` = the teacher's
+`deti_4_2_37_final.pdf` byte by byte; the template's comment is reused; a badly aligned PDF gets filler spaces and 1 tail
+chunk (midstate + tail = full SHA1); a PPM and a PDF without `startxref` are rejected. Section 6 also runs every engine on
+the PDF (radix 10: carries across lanes).
+
+**Real run:** `./sha1_search -e avx2 examples/deti_4_2_37_original.pdf` → counter 4051364713 (the teacher's own one,
+also searched from 0) after 78 s at 3.1e9 attempts/min; `sha1sum` = `f04350e83b1f1bb340ae2c81f7b9b10e00000000`;
+`pdfinfo` reads it (1 page, same as the original).
+
 ## Group 2: GPU line
 
 | Task | Type | Status | Who | Notes |
@@ -348,6 +376,8 @@ Search runs:
 | Date | Machine | Engine | File | Bits | Attempts | Time | Attempts/min | Result |
 |---|---|---|---|---|---|---|---|---|
 | 2026-11-14 | Intel Xeon @ 2.10 GHz (cloud VM, 1 core) | scalar | `example_frame_001.ppm` (1 tail chunk) | 32 | 1,150,101,452 | 96.3 s | 7.2e8 | hit, counter 1150101451, SHA1 `c8577147ed9038976bfa23b9fba717f600000000` |
+
+| 2026-11-18 | Intel Core i7-12700H | avx2 | `deti_4_2_37_original.pdf` (1 tail chunk) | 32 | 4,051,364,714 | 78.0 s | 3.1e9 | hit, counter 4051364713, SHA1 `f04350e83b1f1bb340ae2c81f7b9b10e00000000` (= teacher's) |
 
 Reproduce instantly: `./sha1_search -s 1150101451 examples/example_frame_001.ppm`.
 Expected time per 32-bit hit at this speed: 2^32 / (7.2e8 / 60) ≈ 6 minutes (this run was lucky).

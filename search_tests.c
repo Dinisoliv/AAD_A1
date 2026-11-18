@@ -9,6 +9,7 @@
 //   3. nonce         byte helpers, hit_mask(), odometer = divisions (carries, wrap-around)
 //   4. teacher       PDF template + counter 004051364713 = the teacher's final PDF; PNG tEXt CRC recomputed exactly
 //   5. PPM front-end 1-chunk and 2-chunk nonce sizing, bad files rejected
+//   5b. PDF front-end comment inserted before startxref reproduces the teacher's final PDF; template reused; filler alignment
 //   6. engines (R1)  every engine in aad_engines.h finds EXACTLY the same hits as the scalar engine,
 //                    (in any order: SIMD lanes and GPU threads report hits out of order),
 //                    and every scalar hit is checked with a full SHA1 of the modified file
@@ -79,15 +80,6 @@ static void sha1sum_of_file(const char *file_name,char hex[41])
     hex[40] = '\0';
     pclose(fp);
   }
-}
-
-static long find_last(const file_buf_t *f,const char *text)
-{
-  long len = (long)strlen(text);
-  for(long p = f->size - len;p >= 0;p--)
-    if(memcmp(&f->data[p],text,(size_t)len) == 0)
-      return p;
-  return -1;
 }
 
 // next_nonce() repeated steps times must always equal write_nonce(start + k)
@@ -390,6 +382,87 @@ static void test_ppm_front_end(void)
 
 
 //
+// 5b. PDF front-end (Group 1)
+//
+
+static const char pdf_end[] = "startxref\n8179\n%%EOF\n";
+
+static void test_pdf_front_end(void)
+{
+  file_buf_t f,orig,fin;
+  search_job_t job;
+  u32_t tail[MAX_TAIL_CHUNKS * 16],h1[5],h2[5];
+  u08_t data[200];
+  long n;
+
+  section("5b. PDF front-end");
+  if(load_file("examples/deti_4_2_37_original.pdf",&orig) != 0 || load_file("examples/deti_4_2_37_final.pdf",&fin) != 0)
+  {
+    check(0,"cannot load the example PDFs");
+    return;
+  }
+  // the teacher's original: 14 bytes inserted before startxref, exactly like the teacher's template
+  if(prepare_pdf("examples/deti_4_2_37_original.pdf",32,&f,&job) == 0)
+  {
+    long digits = job.tail_file_offset + job.nonce_pos,end = (long)strlen(pdf_end);
+    check(f.size == orig.size + 14 && digits == 8592 && job.n_tail_chunks == 1 && job.nonce_len == 12 && job.radix == 10 &&
+          memcmp(f.data,orig.data,8591) == 0 && memcmp(&f.data[f.size - end],pdf_end,(size_t)end) == 0,
+          "original PDF: \"%000000000000\\n\" inserted before startxref (14 bytes, no filler), 1 tail chunk, rest unchanged");
+    apply_counter(&job,4051364713ull,&f);
+    check(f.size == fin.size && memcmp(f.data,fin.data,(size_t)f.size) == 0,
+          "original PDF + counter 004051364713 = deti_4_2_37_final.pdf byte by byte");
+    free(f.data);
+  }
+  else
+    check(0,"prepare_pdf on the original PDF");
+  // the teacher's template: the existing %NNNNNNNNNNNN comment is reused, nothing inserted
+  if(prepare_pdf("examples/deti_4_2_37_template.pdf",32,&f,&job) == 0)
+  {
+    check(f.size == fin.size && job.tail_file_offset + job.nonce_pos == 8592,"template PDF: existing comment reused (size unchanged, same digits)");
+    free(f.data);
+  }
+  else
+    check(0,"prepare_pdf on the template PDF");
+  // a small PDF where startxref is badly aligned: filler spaces must bring the tail back to 1 chunk
+  memset(data,'x',sizeof(data));
+  memcpy(data,"%PDF-1.4\n",9);
+  data[102] = '\n';
+  n = 103 + snprintf((char *)&data[103],sizeof(data) - 103,"startxref\n123\n%%%%EOF\n");
+  if(write_bytes("/tmp/aad_search_tests.pdf",data,n) == 0 && prepare_pdf("/tmp/aad_search_tests.pdf",32,&f,&job) == 0)
+  {
+    long digits = job.tail_file_offset + job.nonce_pos;
+    int filler = (int)(digits - 104);
+    memcpy(tail,job.tail,sizeof(tail));
+    write_nonce(&job,tail,123456789u);
+    job_hash(&job,tail,h1);
+    apply_counter(&job,123456789u,&f);
+    sha1_buffer(f.data,f.size,h2);
+    check(filler > 0 && job.n_tail_chunks == 1 && f.data[103] == '%' && f.data[104] == ' ' && memcmp(&f.data[digits],"000123456789\nstartxref\n",23) == 0 &&
+          memcmp(h1,h2,sizeof(h1)) == 0,"badly aligned PDF: filler spaces give 1 tail chunk; midstate + tail = full SHA1 of the modified file");
+    free(f.data);
+  }
+  else
+    check(0,"prepare_pdf on a small PDF");
+  // bad files must be rejected
+  FILE *saved = stderr,*null = fopen("/dev/null","w");
+  if(null != NULL)
+    stderr = null;
+  int rejected = (prepare_pdf("examples/example_frame_001.ppm",32,&f,&job) != 0);
+  rejected = rejected && write_bytes("/tmp/aad_search_tests.pdf",(const u08_t *)"%PDF-1.4\nno xref here\n",22) == 0 &&
+             prepare_pdf("/tmp/aad_search_tests.pdf",32,&f,&job) != 0;
+  if(null != NULL)
+  {
+    stderr = saved;
+    fclose(null);
+  }
+  unlink("/tmp/aad_search_tests.pdf");
+  check(rejected,"rejects a PPM and a PDF without startxref");
+  free(orig.data);
+  free(fin.data);
+}
+
+
+//
 // 6. engines (R1)
 //
 
@@ -408,7 +481,7 @@ static void test_engines_on(const char *file_name)
   search_job_t job;
   char what[300];
 
-  if(prepare_ppm(file_name,16,&f,&job) != 0)
+  if(prepare_file(file_name,16,&f,&job) != 0)
   {
     check(0,file_name);
     return;
@@ -470,6 +543,7 @@ static void test_engines(void)
   section(what);
   test_engines_on("examples/example_frame_001.ppm");
   test_engines_on(small_ppm);
+  test_engines_on("examples/deti_4_2_37_original.pdf");
   if(N_ENGINES == 1)
     printf("  (only the scalar engine is registered: add engines to aad_engines.h and they are compared here automatically)\n");
 }
@@ -489,6 +563,7 @@ int main(void)
   test_teacher_pdf();
   test_teacher_png();
   test_ppm_front_end();
+  test_pdf_front_end();
   test_engines();
   unlink(small_ppm);
   if(n_failed == 0)
