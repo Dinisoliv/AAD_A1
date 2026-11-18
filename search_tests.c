@@ -443,6 +443,22 @@ static void test_engines_on(const char *file_name)
     snprintf(what,sizeof(what),"%s on %s: exactly the same %d hits as scalar (any order)",engines[e].name,file_name,n_ref);
     check(n == n_ref && memcmp(got,ref,(size_t)n * sizeof(u64_t)) == 0,what);
   }
+  // an awkward range: count is not a multiple of 4, 8 or 16, so SIMD engines also use their leftover path
+  const u64_t odd_first = 777u,odd_count = 1000003u;
+  int n_odd = search_scalar(&job,odd_first,odd_count,ref,MAX_HITS);
+  qsort(ref,(size_t)n_odd,sizeof(u64_t),compare_u64);
+  for(int e = 0;e < N_ENGINES;e++)
+  {
+    if(engines[e].fn == search_scalar)
+      continue;
+    memset(got,0,sizeof(got));
+    int n = engines[e].fn(&job,odd_first,odd_count,got,MAX_HITS);
+    if(n == n_odd)
+      qsort(got,(size_t)n,sizeof(u64_t),compare_u64);
+    snprintf(what,sizeof(what),"%s on %s: same %d hits as scalar on %llu counters from %llu (not a multiple of the lanes)",
+             engines[e].name,file_name,n_odd,(unsigned long long)odd_count,(unsigned long long)odd_first);
+    check(n_odd > 0 && n == n_odd && memcmp(got,ref,(size_t)n * sizeof(u64_t)) == 0,what);
+  }
   free(f.data);
 }
 

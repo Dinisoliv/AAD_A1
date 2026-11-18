@@ -55,7 +55,7 @@ CUDA_ARCH = sm_75
 SEARCH_CFLAGS  = -march=native -Wall -Wextra -Wshadow -Werror -O3
 SEARCH_LIBS    = -lm
 SEARCH_HEADERS = aad_data_types.h aad_sha1.h aad_sha1_cpu.h aad_png_crc.h aad_search.h aad_file_core.h \
-                 aad_formats.h aad_engines.h aad_engine_scalar.h aad_bench.h makefile
+                 aad_formats.h aad_engines.h aad_engine_scalar.h aad_engine_simd.h aad_bench.h makefile
 
 LABEL      = $(shell hostname)
 ENGINE     = scalar

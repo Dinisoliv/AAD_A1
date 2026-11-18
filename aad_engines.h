@@ -12,6 +12,7 @@
 #define AAD_ENGINES
 
 #include "aad_engine_scalar.h"
+#include "aad_engine_simd.h"
 
 typedef struct
 {
@@ -24,6 +25,18 @@ engine_info_t;
 static const engine_info_t engines[] =
 {
   { "scalar", search_scalar, 1ul << 20 },
+#if defined(__AVX__)
+  { "avx", search_avx, 1ul << 22 },
+#endif
+#if defined(__AVX2__)
+  { "avx2", search_avx2, 1ul << 22 },
+#endif
+#if defined(__AVX512F__)
+  { "avx512f", search_avx512f, 1ul << 22 },
+#endif
+#if defined(__ARM_NEON)
+  { "neon", search_neon, 1ul << 22 },
+#endif
 };
 
 #define N_ENGINES ((int)(sizeof(engines) / sizeof(engines[0])))

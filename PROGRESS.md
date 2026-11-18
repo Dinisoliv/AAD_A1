@@ -14,7 +14,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | Part | Done | In progress | Todo | Who |
 |---|---|---|---|---|
 | Common part | ✅ 6 of 6 tasks | 0 | 0 | Rafael |
-| Group 1: CPU SIMD line | 0 of 8 | 0 | 8 | Rafael (some) + colleague |
+| Group 1: CPU SIMD line | 1 of 8 | 3 | 4 | Rafael + Guilherme |
 | Group 2: GPU line | 0 of 8 | 0 | 8 | (to define) |
 | Unassigned | 0 of 2 | 0 | 2 | |
 | Planning | work plan + ideas list | | | Dinis |
@@ -35,6 +35,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | 2026-11-16 | Rafael | Common part step 7: benchmark harness | `Add benchmark mode with median attempts/min, CSV output and RAPL energy` |
 | 2026-11-16 | Rafael | First report benchmark: scalar on the ThinkPad, with energy | `Add ThinkPad scalar benchmark results` |
 | 2026-11-16 | Rafael | Common part step 8: makefile targets — **common part complete** | `Add makefile targets for search programs, tests and benchmark` |
+| 2026-11-18 | Guilherme | Group 1: SIMD engines avx + avx2 (+ avx512f, neon generated, not yet run) | `Add SIMD engine (avx, avx2, avx512f, neon) generated from one macro` |
 
 ---
 
@@ -279,12 +280,42 @@ make bench LABEL=thinkpad              # 3 x 60 s scalar benchmark -> results.cs
 |---|---|---|---|---|
 | PDF front-end | mandatory | ⬜ | | add `prepare_pdf()` to `aad_formats.h` |
 | PPM front-end | mandatory | 🔄 | Rafael | minimal version in `aad_formats.h` (LSB nonce, 1-chunk sizing); finds hits |
-| SIMD engine AVX / NEON | mandatory | ⬜ | | |
-| SIMD engine AVX2 / AVX-512 | optional | ⬜ | | |
+| SIMD engine AVX / NEON | mandatory | ✅ AVX · NEON compiled only on ARM, not yet run | Guilherme | `aad_engine_simd.h`; avx 1.53x scalar (i7-12700H, 5 s runs) |
+| SIMD engine AVX2 / AVX-512 | optional | 🔄 AVX2 ✅ · AVX-512 needs a machine with it | Guilherme | same macro; avx2 2.58x scalar |
 | OpenMP | recommended | ⬜ | | |
 | Server + clients | recommended | ⬜ | | |
 | Other framework | optional | ⬜ | | |
 | Energy: CPU | recommended | 🔄 | Rafael | RAPL measurement in the harness works (scalar on ThinkPad); other CPU engines to measure |
+
+### Group 1: SIMD engines (avx, avx2, avx512f, neon)
+
+**What:** N attempts at once on one core, using the teacher's vector chunk functions (`sha1_update_avx` 4 lanes,
+`_avx2` 8, `_avx512f` 16, `_neon` 4).
+
+**How (`aad_engine_simd.h`):**
+- One macro `DEFINE_SIMD_ENGINE(NAME, N, vector type, update function, alignment)` generates `search_NAME()`
+  (like the teacher's `DO_TEST`); each instance is compiled only if `-march=native` enables that instruction set,
+  and `aad_engines.h` registers it under the same `#if` (batch 2^22).
+- Work split: `per = count / N`; lane L searches its own contiguous range `first + L*per ...`, so each lane only adds 1
+  per step (one `next_nonce()` per lane, odometer + PNG CRC unchanged). The 0..N-1 leftover counters go to `search_scalar()`.
+- Each lane keeps a scalar tail; the vector SHA1 reads an **interleaved** copy (`it[word][lane]`). After `next_nonce()`
+  only the words holding nonce (or CRC) bytes are copied back.
+- One step: midstate in every lane, vector update on each tail chunk, each lane tests its own `hash[4]`.
+- Hits come out of order (lane by lane) and are sorted at the end, so `sha1_search` still takes the smallest.
+
+**Decisions:**
+- SA1: one macro for every lane count (AVX2/AVX-512/NEON for free; one code path to test).
+- SB1: contiguous range per lane (one odometer step per lane per attempt, not N).
+- SC1: leftover counters by the scalar engine (any `count` works, no special cases in the vector loop).
+
+**Test:** `make test` → `ALL 35 CHECKS PASSED` (avx and avx2 = scalar on the 1-chunk and 2-chunk PPM, plus a new check on
+1000003 counters from 777, not a multiple of the lanes). `./sha1_search -e avx -z 24` and `-e avx2 -z 24` on
+`example_frame_001.ppm` → counter 5302264, `sha1sum` ends in `000000`.
+
+**Speed (i7-12700H, `-B 5 -r 3`, quick runs, power mode not recorded):** scalar 1.73e7/s, avx 2.65e7/s (1.53x),
+avx2 4.46e7/s (2.58x). Teacher's `sha1_cpu_tests` on the same machine: avx 3.31e7, avx2 6.13e7 chunks/s, so the engine
+reaches ~80 % / ~73 % of the raw chunk rate; the rest is the per-lane odometer and nonce-word copy (tuning idea:
+copy only the words the odometer actually changed). Report-quality runs (`make bench`, 3 x 60 s, with RAPL) still to do.
 
 ## Group 2: GPU line
 
@@ -327,6 +358,9 @@ Benchmarks (`sha1_search -B`, median of the runs):
 |---|---|---|---|---|---|---|---|---|
 | 2026-11-16 | cloud-vm | Intel Xeon @ 2.10 GHz (2 cores) | scalar | `example_frame_001.ppm` (1) | 3 x 5 s | 7.48e8 | 1.25e7 | NA (no RAPL) |
 | 2026-11-16 | thinkpad | Intel Core i7-8565U @ 1.80 GHz (8 cores) | scalar | `example_frame_001.ppm` (1) | 3 x 60 s | 6.71e8 | 1.12e7 | 39.2 W, 2.86e5 attempts/J |
+| 2026-11-18 | test | Intel Core i7-12700H | scalar | `example_frame_001.ppm` (1) | 3 x 5 s | 1.04e9 | 1.73e7 | NA |
+| 2026-11-18 | test | Intel Core i7-12700H | avx | `example_frame_001.ppm` (1) | 3 x 5 s | 1.59e9 | 2.65e7 | NA |
+| 2026-11-18 | test | Intel Core i7-12700H | avx2 | `example_frame_001.ppm` (1) | 3 x 5 s | 2.68e9 | 4.46e7 | NA |
 
 cloud-vm: 5 s test runs. thinkpad: report-quality runs (`-B 60 -r 3`, raw data in `results.csv`); runs within 0.4 % of each other;
 ≈ 6.4 min and ≈ 15 kJ per 32-bit hit; power is the whole CPU package (other cores, integrated GPU), not only this program;
