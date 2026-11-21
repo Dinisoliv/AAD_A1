@@ -177,7 +177,11 @@ static void initialize_cuda(cuda_data_t *cd)
   //
   // create a context
   //
+#if CUDA_VERSION >= 13000
+  CU_CALL( cuCtxCreate , (&cd->cu_context,NULL,CU_CTX_SCHED_YIELD,cd->cu_device) ); // CUDA 13: extra (optional) params argument
+#else
   CU_CALL( cuCtxCreate , (&cd->cu_context,CU_CTX_SCHED_YIELD,cd->cu_device) );
+#endif
   CU_CALL( cuCtxSetCacheConfig , (CU_FUNC_CACHE_PREFER_L1) );
   //
   // load precompiled modules

@@ -35,7 +35,8 @@ OPENCL_DIR = $(CUDA_DIR)
 #   NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition --- sm_120
 #
 
-CUDA_ARCH = sm_75
+# override per machine without editing: make CUDA_ARCH=sm_89 ...  or  export CUDA_ARCH=sm_89 (RTX 4090)
+CUDA_ARCH ?= sm_75
 
 
 #
@@ -108,7 +109,7 @@ sha1_cpu_tests:	aad_sha1_cpu_tests.c aad_sha1.h aad_data_types.h aad_utilities.h
 	cc -march=native -Wall -Wextra -Wshadow -Werror -O3 $< -o $@
 
 sha1_cuda_test:	aad_sha1_cuda_test.c sha1_cuda_kernel.cubin aad_sha1.h aad_data_types.h aad_utilities.h aad_cuda_utilities.h makefile
-	cc -march=native -Wall -Wextra -Wshadow -Werror -O3 $< -o $@ -lcuda
+	cc -march=native -Wall -Wextra -Wshadow -Werror -O3 -I$(CUDA_DIR)/include $< -o $@ -lcuda
 
 
 #
