@@ -6,6 +6,7 @@
 //               start, fewer = more threads to hide latency and a smaller tail of idle threads in the last block)
 //   batch:      counters per search_cuda() call = per kernel launch (bigger = launch/copy/sync overhead paid
 //               less often, smaller = the caller checks the clock and prints progress more often)
+// before the sweep: the generic kernel against the fast kernel of step 5 (when the file allows it)
 // then prints the fastest one: put it in aad_engine_cuda.h (CUDA_PER_THREAD, CUDA_BATCH)
 //
 // usage: ./cuda_tune [FILE] [SECONDS]   (defaults: examples/example_frame_001.ppm, 3 s per combination)
@@ -86,8 +87,17 @@ int main(int argc,char **argv)
          job.n_tail_chunks,(job.n_tail_chunks == 1) ? "" : "s",seconds,RECOMENDED_CUDA_BLOCK_SIZE);
   fflush(stdout);
   // first call: CUDA initialization and a long warm-up so the GPU reaches its normal clock
-  search_cuda_per_thread = 64u;
-  (void)measure(&job,1ull << 30,2.0,&counter);
+  search_cuda_per_thread = CUDA_PER_THREAD;
+  (void)measure(&job,CUDA_BATCH,2.0,&counter);
+
+  // step 5: generic kernel vs fast kernel, with the default per_thread and batch
+  search_cuda_allow_fast = 0;
+  double generic = measure(&job,CUDA_BATCH,seconds,&counter);
+  const char *generic_name = search_cuda_last_kernel;
+  search_cuda_allow_fast = 1;
+  double fast = measure(&job,CUDA_BATCH,seconds,&counter);
+  printf("kernel %-8s %.4g attempts/min\nkernel %-8s %.4g attempts/min (%+.1f%%)  <- used in the sweep below\n",generic_name,generic,
+         search_cuda_last_kernel,fast,100.0 * (fast / generic - 1.0));
 
   printf("\nattempts/min (x 1e12)\n%-11s","per_thread");
   for(int b = 0;b < N_B;b++)
