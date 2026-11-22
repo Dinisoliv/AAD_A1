@@ -7,7 +7,7 @@
 //   first call:   initialize CUDA (load search_cuda_kernel.cubin from the current folder), copy the PNG CRC table
 //   every call:   copy the job to c_job only if it changed, choose the kernel, reset the hit counter, launch,
 //                 copy the hits back
-//   kernels:      search_cuda_fast_kN (step 5) for 1 tail chunk without CRC, search_cuda_kernel for everything else
+//   kernels:      search_cuda_fast_kernel (step 5) for 1 tail chunk without CRC, search_cuda_kernel for everything else
 //   program end:  terminate_cuda() (atexit)
 //
 // decisions: driver API (like the teacher), CUDA_PER_THREAD consecutive counters per thread (contiguous split,
@@ -38,7 +38,7 @@ static int search_cuda_allow_fast = 1; // 0: always the generic kernel (cuda_tun
 
 static cuda_data_t search_cuda_cd;
 static CUfunction search_cuda_generic;   // search_cuda_kernel: any job
-static CUfunction search_cuda_fast[16];  // search_cuda_fast_k0..15: 1 tail chunk, no CRC, first nonce byte in word k
+static CUfunction search_cuda_fast;      // search_cuda_fast_kernel: 1 tail chunk, no CRC (step 5)
 static const char *search_cuda_last_kernel = "none"; // name of the kernel used by the last call (for messages)
 static search_job_t search_cuda_job; // copy of the job that is in c_job (to copy it again only when it changes)
 static int search_cuda_ready = 0;
@@ -61,12 +61,7 @@ static void search_cuda_init(void)
   search_cuda_cd.data_size[1] = 0u;
   initialize_cuda(&search_cuda_cd);
   search_cuda_generic = search_cuda_cd.cu_kernel;
-  for(int k = 0;k < 16;k++)
-  {
-    char name[32];
-    snprintf(name,sizeof(name),"search_cuda_fast_k%d",k);
-    CU_CALL( cuModuleGetFunction , (&search_cuda_fast[k],search_cuda_cd.cu_module,name) );
-  }
+  CU_CALL( cuModuleGetFunction , (&search_cuda_fast,search_cuda_cd.cu_module,"search_cuda_fast_kernel") );
   CU_CALL( cuModuleGetGlobal , (&d_crc,&size,search_cuda_cd.cu_module,"c_crc_table") );
   CU_CALL( cuMemcpyHtoD , (d_crc,png_crc_table,sizeof(png_crc_table)) );
   atexit(search_cuda_cleanup);
@@ -99,12 +94,10 @@ static int search_cuda(const search_job_t *job,u64_t first,u64_t count,u64_t *hi
     search_cuda_ready = 2;
   }
   // 2. the kernel: the fast one (step 5) when the job allows it, otherwise the generic one
-  if(search_cuda_allow_fast && job->n_tail_chunks == 1 && job->crc_pos < 0 && job->nonce_pos >= 0 && (job->nonce_pos >> 2) < 16)
+  if(search_cuda_allow_fast && job->n_tail_chunks == 1 && job->crc_pos < 0)
   {
-    static const char *names[16] = { "fast_k0","fast_k1","fast_k2","fast_k3","fast_k4","fast_k5","fast_k6","fast_k7",
-                                     "fast_k8","fast_k9","fast_k10","fast_k11","fast_k12","fast_k13","fast_k14","fast_k15" };
-    search_cuda_cd.cu_kernel = search_cuda_fast[job->nonce_pos >> 2];
-    search_cuda_last_kernel = names[job->nonce_pos >> 2];
+    search_cuda_cd.cu_kernel = search_cuda_fast;
+    search_cuda_last_kernel = "fast";
   }
   else
   {

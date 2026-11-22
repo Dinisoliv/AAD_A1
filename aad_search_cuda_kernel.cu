@@ -96,14 +96,16 @@ void search_cuda_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t *storage)
 // step 5: the fast kernel, for the usual case of ONE tail chunk and no PNG CRC (PPM, and PDF when the nonce is near
 // the end of the file); the host uses search_cuda_kernel (above) for every other job
 //
-//   1. words 0..NK-1 of the chunk (NK = the word that holds the first nonce byte) are the same for every attempt,
-//      so the first NK SHA1 rounds always give the same a,b,c,d,e: each thread computes them ONCE, not per attempt
+//   1. a thread searches per_thread consecutive counters, so only the LOW digits of its nonce change (512 counters,
+//      radix 2: only the last ~10 nonce bytes); the words before the first byte that changes (word NK) are the same
+//      for all its attempts, so SHA1 rounds 0..NK-1 always give the same a,b,c,d,e: computed ONCE per thread
 //   2. a hit only depends on hash[4] = midstate[4] + e_80, and e_80 = d_79 = c_78 = ROTATE(b_77,30) = ROTATE(a_76,30):
 //      rounds 76..79 are skipped
-//   one attempt costs 76 - NK rounds instead of 80 (PPM: NK = 9 -> 67 rounds, 16% less work)
+//   one attempt costs 76 - NK rounds instead of 80 (example PPM, 512 per thread: NK = 8 -> 68 rounds, 15% less work)
 //
 //   NK must be known at compile time, so that every round is unrolled with constant indices (all in registers):
-//   a C++ template, one kernel per value, search_cuda_fast_k0 ... search_cuda_fast_k15; the host picks the right one
+//   search_cuda_fast_loop<NK> is a C++ template, and each thread jumps to the right copy with a switch
+//   (threads of a warp almost always have the same NK, so they stay together)
 //   the rounds use the teacher's SHA1_S (state mixing) and SHA1_D (data mixing) macros from aad_sha1.h
 //
 
@@ -123,22 +125,13 @@ void search_cuda_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t *storage)
   }                                                                \
   while(0)
 
+// counters first+start .. first+end-1, words 0..NK-1 of tail[] do not change in this range
 template <int NK>
-__device__ static void search_cuda_fast(u64_t first,u64_t count,u32_t per_thread,u32_t *storage)
+__device__ static void search_cuda_fast_loop(u32_t *tail,u64_t first,u64_t start,u64_t end,u32_t mask,u32_t *storage)
 {
-  u64_t n = (u64_t)threadIdx.x + (u64_t)blockDim.x * (u64_t)blockIdx.x;
-  u64_t start = n * (u64_t)per_thread,end;
-  u32_t tail[16],wc[16],w[16],a,b,c,d,e,mask = hit_mask(c_job.zero_bits);
+  u32_t wc[16],w[16],a,b,c,d,e;
 
-  if(start >= count)
-    return;
-  end = start + (u64_t)per_thread;
-  if(end > count)
-    end = count;
-  for(int i = 0;i < 16;i++)
-    tail[i] = c_job.tail[i];
-  write_nonce(&c_job,tail,first + start);
-  // rounds 0..NK-1: once per thread (words 0..NK-1 never change)
+  // rounds 0..NK-1: once
 #pragma unroll
   for(int i = 0;i < NK;i++)
     wc[i] = w[i] = tail[i];
@@ -179,15 +172,42 @@ __device__ static void search_cuda_fast(u64_t first,u64_t count,u32_t per_thread
   }
 }
 
-#define FAST_KERNEL(k)                                                                                  \
-  extern "C" __global__ __launch_bounds__(RECOMENDED_CUDA_BLOCK_SIZE,1)                                 \
-  void search_cuda_fast_k##k(u64_t first,u64_t count,u32_t per_thread,u32_t *storage)                   \
-  {                                                                                                     \
-    search_cuda_fast<k>(first,count,per_thread,storage);                                                \
-  }
+extern "C" __global__ __launch_bounds__(RECOMENDED_CUDA_BLOCK_SIZE,1)
+void search_cuda_fast_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t *storage)
+{
+  u64_t n = (u64_t)threadIdx.x + (u64_t)blockDim.x * (u64_t)blockIdx.x;
+  u64_t start = n * (u64_t)per_thread,end;
+  u32_t tail[16];
 
-FAST_KERNEL(0)  FAST_KERNEL(1)  FAST_KERNEL(2)  FAST_KERNEL(3)  FAST_KERNEL(4)  FAST_KERNEL(5)  FAST_KERNEL(6)  FAST_KERNEL(7)
-FAST_KERNEL(8)  FAST_KERNEL(9)  FAST_KERNEL(10) FAST_KERNEL(11) FAST_KERNEL(12) FAST_KERNEL(13) FAST_KERNEL(14) FAST_KERNEL(15)
+  if(start >= count)
+    return;
+  end = start + (u64_t)per_thread;
+  if(end > count)
+    end = count;
+  for(int i = 0;i < 16;i++)
+    tail[i] = c_job.tail[i];
+  write_nonce(&c_job,tail,first + start);
+  // how many low digits change in this thread's range: the digits of the first and the last counter differ only there
+  u64_t x = first + start,y = first + end - 1u,radix = (u64_t)c_job.radix;
+  int changing = 0;
+  while(x != y && changing < c_job.nonce_len)
+  {
+    x /= radix;
+    y /= radix;
+    changing++;
+  }
+  int nk = (c_job.nonce_pos + c_job.nonce_len - changing) >> 2; // word of the first nonce byte that changes
+  if(nk > 15)
+    nk = 15; // only when the thread has a single counter (nothing changes)
+  u32_t mask = hit_mask(c_job.zero_bits);
+  switch(nk)
+  {
+#   define FAST_CASE(k) case k: search_cuda_fast_loop<k>(tail,first,start,end,mask,storage); break;
+    FAST_CASE(0)  FAST_CASE(1)  FAST_CASE(2)  FAST_CASE(3)  FAST_CASE(4)  FAST_CASE(5)  FAST_CASE(6)  FAST_CASE(7)
+    FAST_CASE(8)  FAST_CASE(9)  FAST_CASE(10) FAST_CASE(11) FAST_CASE(12) FAST_CASE(13) FAST_CASE(14) FAST_CASE(15)
+#   undef FAST_CASE
+  }
+}
 
 #undef T
 #undef C
