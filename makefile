@@ -53,7 +53,19 @@ CUDA_ARCH = sm_75
 #
 
 SEARCH_CFLAGS  = -march=native -Wall -Wextra -Wshadow -Werror -O3 -fopenmp
-SEARCH_LIBS    = -lm
+
+# macOS (Apple clang has no -fopenmp): OpenMP through Homebrew libomp if installed (brew install libomp),
+# otherwise built without it (the omp engines are then simply not registered); Linux flags above are unchanged
+ifeq ($(shell uname -s),Darwin)
+LIBOMP_DIR     = $(firstword $(wildcard /opt/homebrew/opt/libomp /usr/local/opt/libomp))
+ifneq ($(LIBOMP_DIR),)
+SEARCH_CFLAGS := $(subst -fopenmp,-Xpreprocessor -fopenmp -I$(LIBOMP_DIR)/include,$(SEARCH_CFLAGS))
+SEARCH_LDLIBS  = -L$(LIBOMP_DIR)/lib -lomp
+else
+SEARCH_CFLAGS := $(filter-out -fopenmp,$(SEARCH_CFLAGS))
+endif
+endif
+SEARCH_LIBS    = -lm $(SEARCH_LDLIBS)
 SEARCH_HEADERS = aad_data_types.h aad_sha1.h aad_sha1_cpu.h aad_png_crc.h aad_search.h aad_file_core.h \
                  aad_formats.h aad_engines.h aad_engine_scalar.h aad_engine_simd.h aad_engine_openmp.h \
                  aad_bench.h makefile
@@ -74,7 +86,7 @@ search_tests:	search_tests.c $(SEARCH_HEADERS)
 	cc $(SEARCH_CFLAGS) $< -o $@ $(SEARCH_LIBS)
 
 sha1_file:	sha1_file.c aad_data_types.h aad_sha1.h aad_sha1_cpu.h aad_file_core.h makefile
-	cc $(SEARCH_CFLAGS) $< -o $@
+	cc $(SEARCH_CFLAGS) $< -o $@ $(SEARCH_LDLIBS)
 
 test:	search_tests
 	./search_tests
