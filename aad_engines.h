@@ -14,6 +14,9 @@
 #include "aad_engine_scalar.h"
 #include "aad_engine_simd.h"
 #include "aad_engine_openmp.h"
+#ifdef AAD_CUDA
+# include "aad_engine_cuda.h" // only in CUDA builds: make CUDA=1
+#endif
 
 typedef struct
 {
@@ -41,6 +44,9 @@ static const engine_info_t engines[] =
 #ifdef _OPENMP
   { "omp", search_omp, 1ul << 28 },
   { "omp_scalar", search_omp_scalar, 1ul << 26 },
+#endif
+#ifdef AAD_CUDA
+  { "cuda", search_cuda, 1ul << 30 },
 #endif
 };
 

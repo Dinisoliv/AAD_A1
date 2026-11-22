@@ -59,6 +59,14 @@ SEARCH_HEADERS = aad_data_types.h aad_sha1.h aad_sha1_cpu.h aad_png_crc.h aad_se
                  aad_formats.h aad_engines.h aad_engine_scalar.h aad_engine_simd.h aad_engine_openmp.h \
                  aad_bench.h makefile
 
+# CUDA engine in sha1_search / search_tests: make CUDA=1 ...  (or export CUDA=1 on the GPU machine)
+# after switching CUDA on or off, run make clean first (the programs are not rebuilt automatically)
+ifdef CUDA
+SEARCH_CFLAGS  += -DAAD_CUDA -I$(CUDA_DIR)/include
+SEARCH_LIBS    += -lcuda
+SEARCH_HEADERS += aad_engine_cuda.h aad_cuda_utilities.h search_cuda_kernel.cubin
+endif
+
 LABEL      = $(shell hostname)
 ENGINE     = scalar
 BENCH_FILE = examples/example_frame_001.ppm
