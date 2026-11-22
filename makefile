@@ -72,7 +72,7 @@ ENGINE     = scalar
 BENCH_FILE = examples/example_frame_001.ppm
 THREADS    = 1 2 4 6 8 10 12 14 16 18 20
 
-.PHONY:	all test bench scaling clean cuda_resources
+.PHONY:	all test bench scaling clean cuda_resources cuda_blocks
 
 all:	sha1_search search_tests sha1_file
 
@@ -102,7 +102,7 @@ scaling:	sha1_search
 #
 
 search_cuda_kernel.cubin:	aad_search_cuda_kernel.cu aad_search.h aad_sha1.h aad_data_types.h makefile
-	nvcc -arch=$(CUDA_ARCH) --compiler-options -O2,-Wall,-Wextra -I$(CUDA_DIR)/include --cubin $< -o $@
+	nvcc -arch=$(CUDA_ARCH) $(NVCC_TUNE_FLAGS) --compiler-options -O2,-Wall,-Wextra -I$(CUDA_DIR)/include --cubin $< -o $@
 
 cuda_step1:	cuda_step1.c search_cuda_kernel.cubin $(SEARCH_HEADERS) aad_cuda_utilities.h
 	cc $(SEARCH_CFLAGS) -I$(CUDA_DIR)/include $< -o $@ -lcuda $(SEARCH_LIBS)
@@ -110,9 +110,26 @@ cuda_step1:	cuda_step1.c search_cuda_kernel.cubin $(SEARCH_HEADERS) aad_cuda_uti
 cuda_step2:	cuda_step2.c search_cuda_kernel.cubin $(SEARCH_HEADERS) aad_cuda_utilities.h
 	cc $(SEARCH_CFLAGS) -I$(CUDA_DIR)/include $< -o $@ -lcuda $(SEARCH_LIBS)
 
-# step 4, tuning: make cuda_tune && ./cuda_tune [FILE] [SECONDS] [CSV]
+# step 4, tuning: make cuda_tune && ./cuda_tune [FILE] [SECONDS] [CSV|-] [quick]
 cuda_tune:	cuda_tune.c search_cuda_kernel.cubin $(SEARCH_HEADERS) aad_engine_cuda.h aad_cuda_utilities.h
-	cc $(SEARCH_CFLAGS) -I$(CUDA_DIR)/include $< -o $@ -lcuda $(SEARCH_LIBS)
+	cc $(SEARCH_CFLAGS) $(CUDA_TUNE_FLAGS) -I$(CUDA_DIR)/include $< -o $@ -lcuda $(SEARCH_LIBS)
+
+# step 6, block size x register limit: rebuilds the kernel and cuda_tune for every pair, one line each
+#   CUDA_BLOCK=N  threads per block (RECOMENDED_CUDA_BLOCK_SIZE, the kernel AND the host must agree)
+#   CUDA_REGS=R   at most R registers per thread (nvcc -maxrregcount; 0 = no limit): fewer registers = more blocks
+#                 per SM, but values that do not fit go to (slow) local memory
+#   only for this sweep: at the end the files are removed, so the next make rebuilds the normal kernel
+CUDA_BLOCKS     = 64 128 256 512 1024
+CUDA_REGS_LIST  = 0 96 80 64
+CUDA_TUNE_FLAGS = $(if $(CUDA_BLOCK),-DRECOMENDED_CUDA_BLOCK_SIZE=$(CUDA_BLOCK))
+NVCC_TUNE_FLAGS = $(if $(CUDA_BLOCK),-DRECOMENDED_CUDA_BLOCK_SIZE=$(CUDA_BLOCK)) $(if $(filter-out 0,$(CUDA_REGS)),-maxrregcount=$(CUDA_REGS))
+
+cuda_blocks:
+	for b in $(CUDA_BLOCKS); do for r in $(CUDA_REGS_LIST); do \
+	  rm -f search_cuda_kernel.cubin cuda_tune; \
+	  $(MAKE) -s cuda_tune CUDA_BLOCK=$$b CUDA_REGS=$$r > /dev/null || exit 1; \
+	  printf "max registers %-3s " $$r; ./cuda_tune $(BENCH_FILE) 3 - quick | grep -v initialize_cuda || exit 1; \
+	done; done; rm -f search_cuda_kernel.cubin cuda_tune
 
 # registers / local memory (spills) used by the kernels: make cuda_resources
 cuda_resources:	aad_search_cuda_kernel.cu

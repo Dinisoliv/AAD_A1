@@ -9,8 +9,10 @@
 // before the sweep: the generic kernel against the fast kernel of step 5 (when the file allows it)
 // then prints the fastest one: put it in aad_engine_cuda.h (CUDA_PER_THREAD, CUDA_BATCH)
 //
-// usage: ./cuda_tune [FILE] [SECONDS]   (defaults: examples/example_frame_001.ppm, 3 s per combination)
-//        optional CSV of the whole table: ./cuda_tune FILE SECONDS tune.csv
+// usage: ./cuda_tune [FILE] [SECONDS] [CSV|-] [quick]   (defaults: examples/example_frame_001.ppm, 3 s, no CSV)
+//          CSV    the whole table also goes to this file ("-" = no file)
+//          quick  only one line: block size, registers, occupancy, generic vs fast kernel (no sweep); used by
+//                 make cuda_blocks, which rebuilds the kernel for several block sizes and register limits
 //
 
 #include <time.h>
@@ -25,8 +27,9 @@
 #include "aad_formats.h"
 #include "aad_engine_cuda.h"
 
-static const u32_t per_thread_list[] = { 1u,4u,16u,32u,64u,128u,256u,512u,1024u,4096u };
-static const int batch_log2_list[] = { 24,26,28,30,32,34 };
+// the first sweep (1..4096 x 2^24..2^34) showed: below 64 per thread clearly slower, batches from 2^28 up within 1%
+static const u32_t per_thread_list[] = { 64u,128u,256u,512u,1024u,2048u,4096u };
+static const int batch_log2_list[] = { 28,30,32,34 };
 #define N_PT ((int)(sizeof(per_thread_list) / sizeof(per_thread_list[0])))
 #define N_B  ((int)(sizeof(batch_log2_list) / sizeof(batch_log2_list[0])))
 
@@ -64,7 +67,8 @@ int main(int argc,char **argv)
 {
   const char *file_name = (argc > 1) ? argv[1] : "examples/example_frame_001.ppm";
   double seconds = (argc > 2) ? atof(argv[2]) : 3.0;
-  const char *csv_name = (argc > 3) ? argv[3] : NULL;
+  const char *csv_name = (argc > 3 && argv[3][0] != '\0' && strcmp(argv[3],"-") != 0) ? argv[3] : NULL;
+  int quick = (argc > 4 && strcmp(argv[4],"quick") == 0);
   static search_job_t job;
   static double table[N_PT][N_B];
   file_buf_t f;
@@ -83,9 +87,12 @@ int main(int argc,char **argv)
   }
   if(csv != NULL)
     fprintf(csv,"file,tail_chunks,per_thread,batch_log2,attempts_per_min\n");
-  printf("cuda_tune: %s (%d tail chunk%s), 32 zero bits, %.1f s per combination, block size %d\n",file_name,
-         job.n_tail_chunks,(job.n_tail_chunks == 1) ? "" : "s",seconds,RECOMENDED_CUDA_BLOCK_SIZE);
-  fflush(stdout);
+  if(!quick)
+  {
+    printf("cuda_tune: %s (%d tail chunk%s), 32 zero bits, %.1f s per combination, block size %d\n",file_name,
+           job.n_tail_chunks,(job.n_tail_chunks == 1) ? "" : "s",seconds,RECOMENDED_CUDA_BLOCK_SIZE);
+    fflush(stdout);
+  }
   // first call: CUDA initialization and a long warm-up so the GPU reaches its normal clock
   search_cuda_per_thread = CUDA_PER_THREAD;
   (void)measure(&job,CUDA_BATCH,2.0,&counter);
@@ -96,6 +103,22 @@ int main(int argc,char **argv)
   const char *generic_name = search_cuda_last_kernel;
   search_cuda_allow_fast = 1;
   double fast = measure(&job,CUDA_BATCH,seconds,&counter);
+
+  // what the compiler made of the fast kernel: registers per thread, local memory (stack + spills), and how many
+  // blocks of RECOMENDED_CUDA_BLOCK_SIZE threads fit on one SM at the same time (occupancy)
+  int regs = 0,local = 0,blocks = 0;
+  CU_CALL( cuFuncGetAttribute , (&regs,CU_FUNC_ATTRIBUTE_NUM_REGS,search_cuda_fast) );
+  CU_CALL( cuFuncGetAttribute , (&local,CU_FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES,search_cuda_fast) );
+  CU_CALL( cuOccupancyMaxActiveBlocksPerMultiprocessor , (&blocks,search_cuda_fast,RECOMENDED_CUDA_BLOCK_SIZE,0) );
+  if(quick)
+  {
+    printf("block %4d  fast kernel: %3d registers, %4d bytes local, %2d blocks/SM = %4d threads/SM  |  generic %.4g  fast %.4g attempts/min (%+.1f%%)\n",
+           RECOMENDED_CUDA_BLOCK_SIZE,regs,local,blocks,blocks * RECOMENDED_CUDA_BLOCK_SIZE,generic,fast,100.0 * (fast / generic - 1.0));
+    free(f.data);
+    return 0;
+  }
+  printf("fast kernel: %d registers, %d bytes local memory, %d blocks/SM = %d threads/SM\n",regs,local,blocks,
+         blocks * RECOMENDED_CUDA_BLOCK_SIZE);
   printf("kernel %-8s %.4g attempts/min\nkernel %-8s %.4g attempts/min (%+.1f%%)  <- used in the sweep below\n",generic_name,generic,
          search_cuda_last_kernel,fast,100.0 * (fast / generic - 1.0));
 
