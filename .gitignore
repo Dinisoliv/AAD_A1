@@ -8,6 +8,7 @@ sha1_search
 search_tests
 test_midstate
 test_nonce
+cuda_step1
 *.o
 *.cubin
 *.wasm

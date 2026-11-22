@@ -90,6 +90,17 @@ scaling:	sha1_search
 
 
 #
+# CUDA engine (group 2), built on the GPU machine:  make cuda_step1 && ./cuda_step1
+#
+
+search_cuda_kernel.cubin:	aad_search_cuda_kernel.cu aad_search.h aad_sha1.h aad_data_types.h makefile
+	nvcc -arch=$(CUDA_ARCH) --compiler-options -O2,-Wall,-Wextra -I$(CUDA_DIR)/include --cubin $< -o $@
+
+cuda_step1:	cuda_step1.c search_cuda_kernel.cubin $(SEARCH_HEADERS) aad_cuda_utilities.h
+	cc $(SEARCH_CFLAGS) -I$(CUDA_DIR)/include $< -o $@ -lcuda $(SEARCH_LIBS)
+
+
+#
 # clean up
 #
 
@@ -99,6 +110,7 @@ clean:
 	rm -f parse_png
 	rm -f a.out
 	rm -f sha1_search search_tests sha1_file test_midstate test_nonce
+	rm -f cuda_step1 search_cuda_kernel.cubin
 
 
 #
