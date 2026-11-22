@@ -99,6 +99,9 @@ search_cuda_kernel.cubin:	aad_search_cuda_kernel.cu aad_search.h aad_sha1.h aad_
 cuda_step1:	cuda_step1.c search_cuda_kernel.cubin $(SEARCH_HEADERS) aad_cuda_utilities.h
 	cc $(SEARCH_CFLAGS) -I$(CUDA_DIR)/include $< -o $@ -lcuda $(SEARCH_LIBS)
 
+cuda_step2:	cuda_step2.c search_cuda_kernel.cubin $(SEARCH_HEADERS) aad_cuda_utilities.h
+	cc $(SEARCH_CFLAGS) -I$(CUDA_DIR)/include $< -o $@ -lcuda $(SEARCH_LIBS)
+
 
 #
 # clean up
@@ -110,7 +113,7 @@ clean:
 	rm -f parse_png
 	rm -f a.out
 	rm -f sha1_search search_tests sha1_file test_midstate test_nonce
-	rm -f cuda_step1 search_cuda_kernel.cubin
+	rm -f cuda_step1 cuda_step2 search_cuda_kernel.cubin
 
 
 #

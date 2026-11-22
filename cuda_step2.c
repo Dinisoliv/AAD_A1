@@ -20,7 +20,7 @@
 #include "aad_engine_scalar.h"
 #include "aad_cuda_utilities.h"
 
-#define MAX_HITS 256u
+#define MAX_HITS CUDA_MAX_HITS // from aad_search.h, the same value as in the kernel
 
 static double now_seconds(void)
 {
@@ -40,7 +40,7 @@ static int run_gpu(cuda_data_t *cd,const search_job_t *job,u64_t first,u64_t cou
 {
   CUdeviceptr d_job;
   size_t size;
-  u32_t *storage = (u32_t *)cd->host_data[0],max_hits = MAX_HITS;
+  u32_t *storage = (u32_t *)cd->host_data[0];
   u64_t n_threads = (count + per_thread - 1u) / per_thread;
 
   CU_CALL( cuModuleGetGlobal , (&d_job,&size,cd->cu_module,"c_job") );
@@ -54,12 +54,11 @@ static int run_gpu(cuda_data_t *cd,const search_job_t *job,u64_t first,u64_t cou
   host_to_device_copy(cd,0);
   cd->block_dim_x = (u32_t)RECOMENDED_CUDA_BLOCK_SIZE;
   cd->grid_dim_x = (u32_t)((n_threads + RECOMENDED_CUDA_BLOCK_SIZE - 1u) / RECOMENDED_CUDA_BLOCK_SIZE);
-  cd->n_kernel_arguments = 5;
+  cd->n_kernel_arguments = 4;
   cd->arg[0] = &first;
   cd->arg[1] = &count;
   cd->arg[2] = &per_thread;
-  cd->arg[3] = &max_hits;
-  cd->arg[4] = &cd->device_data[0];
+  cd->arg[3] = &cd->device_data[0];
   double t0 = now_seconds();
   launch_kernel(cd); // waits for the kernel to finish
   *seconds = now_seconds() - t0;
@@ -90,7 +89,7 @@ int main(int argc,char **argv)
   cd.device_number = 0;
   cd.cubin_file_name = "search_cuda_kernel.cubin";
   cd.kernel_name = "search_cuda_kernel";
-  cd.data_size[0] = (1u + 2u * MAX_HITS) * (u32_t)sizeof(u32_t);
+  cd.data_size[0] = (1u + 2u * (u32_t)MAX_HITS) * (u32_t)sizeof(u32_t);
   cd.data_size[1] = 0u;
   initialize_cuda(&cd);
   CU_CALL( cuModuleGetGlobal , (&d_crc,&size,cd.cu_module,"c_crc_table") );

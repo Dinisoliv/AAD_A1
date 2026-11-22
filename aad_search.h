@@ -46,6 +46,7 @@
 
 #define MAX_TAIL_CHUNKS 4  // 4 * 64 = 256 bytes: nonce + rest of the file + padding must fit here
 #define MAX_NONCE_LEN  64  // at most 64 nonce bytes (digits)
+#define CUDA_MAX_HITS 256  // hits stored per CUDA kernel launch (the teacher's cuda_data_t allows only 4 kernel arguments)
 
 typedef struct
 {

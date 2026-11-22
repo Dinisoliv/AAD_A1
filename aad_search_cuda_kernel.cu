@@ -53,11 +53,11 @@ void search_cuda_step1_kernel(u64_t first,u32_t *out_hash)
 //   thread n: counters first + n*per_thread ... first + n*per_thread + per_thread - 1 (only those < first + count)
 //   write_nonce() once (divisions), then next_nonce() (odometer) for the rest
 //   hits: storage[0] = number of hits (atomicAdd); hit i is stored as two words, storage[1+2i] (low) and storage[2+2i] (high)
-//         only the first max_hits are stored, but storage[0] counts them all
+//         only the first CUDA_MAX_HITS are stored, but storage[0] counts them all
 //
 
 extern "C" __global__ __launch_bounds__(RECOMENDED_CUDA_BLOCK_SIZE,1)
-void search_cuda_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t max_hits,u32_t *storage)
+void search_cuda_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t *storage)
 {
   u64_t n = (u64_t)threadIdx.x + (u64_t)blockDim.x * (u64_t)blockIdx.x;
   u64_t start = n * (u64_t)per_thread,end;
@@ -80,7 +80,7 @@ void search_cuda_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t max_hits,
     if((hash[4] & mask) == 0u)
     {
       u32_t idx = atomicAdd(&storage[0],1u);
-      if(idx < max_hits)
+      if(idx < CUDA_MAX_HITS)
       {
         storage[1u + 2u * idx] = (u32_t)(first + k);
         storage[2u + 2u * idx] = (u32_t)((first + k) >> 32);
