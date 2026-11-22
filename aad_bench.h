@@ -10,7 +10,12 @@
 // energy  (Y1): CPU RAPL counters /sys/class/powercap/intel-rapl:N/energy_uj (Intel, and recent AMD on Linux),
 //               read before and after each run -> joules and attempts per joule; "NA" if they cannot be read
 //               (recent Linux needs: sudo chmod a+r /sys/class/powercap/intel-rapl:*/energy_uj)
-//               GPU engines need another source (nvidia-smi / NVML)
+//         GPU:  NVIDIA NVML total energy counter of every GPU (nvmlDeviceGetTotalEnergyConsumption, milli-joules,
+//               whole board, Volta or newer), read the same way, before and after each run; NVML is loaded at run
+//               time (dlopen libnvidia-ml.so.1, it comes with the NVIDIA driver), so nothing changes in the build and
+//               on a machine without an NVIDIA GPU it is simply "NA"; no root needed
+//         CPU and GPU are reported separately, plus attempts per joule of CPU + GPU together (for GPU engines the CPU
+//         still runs the host program, so the fair number for the report is the sum)
 // machine (Z1): the CPU model from /proc/cpuinfo + the number of cores, plus a label chosen by the user (-m)
 //
 // requires: aad_search.h, aad_engines.h, <time.h>, <stdio.h>, <stdlib.h>, <string.h>, <unistd.h>
@@ -20,10 +25,12 @@
 #define AAD_BENCH
 
 #include <math.h>
+#include <dlfcn.h>
 
 #define BENCH_WARMUP_SECONDS 1.0
 #define BENCH_MAX_REPEATS   32
 #define RAPL_MAX_PACKAGES    8
+#define NVML_MAX_GPUS        8
 
 
 //
@@ -98,7 +105,88 @@ static double rapl_joules(const rapl_t *before,const rapl_t *after)
 
 
 //
-// machine name (Z1): "CPU model (N cores)"
+// GPU energy: NVML through dlopen (only the 5 functions we need, with their documented prototypes)
+//
+
+typedef int (*nvml_init_t)(void);
+typedef int (*nvml_count_t)(unsigned int *);
+typedef int (*nvml_handle_t)(unsigned int,void **);
+typedef int (*nvml_energy_t)(void *,unsigned long long *);
+typedef int (*nvml_name_t)(void *,char *,unsigned int);
+
+typedef struct
+{
+  int n;                                  // number of GPUs whose energy can be read; 0 = not available
+  double joules[NVML_MAX_GPUS];
+}
+gpu_energy_t;
+
+static int nvml_state = 0;                // 0 = not tried yet, 1 = working, -1 = not available
+static unsigned int nvml_n_gpus = 0;
+static void *nvml_gpu[NVML_MAX_GPUS];
+static nvml_energy_t nvml_energy;
+static nvml_name_t nvml_name;
+
+static int nvml_open(void)
+{
+  if(nvml_state != 0)
+    return nvml_state;
+  nvml_state = -1;
+  void *lib = dlopen("libnvidia-ml.so.1",RTLD_NOW);
+  if(lib == NULL)
+    return nvml_state;
+  nvml_init_t init = (nvml_init_t)dlsym(lib,"nvmlInit_v2");
+  nvml_count_t count = (nvml_count_t)dlsym(lib,"nvmlDeviceGetCount_v2");
+  nvml_handle_t handle = (nvml_handle_t)dlsym(lib,"nvmlDeviceGetHandleByIndex_v2");
+  nvml_energy = (nvml_energy_t)dlsym(lib,"nvmlDeviceGetTotalEnergyConsumption");
+  nvml_name = (nvml_name_t)dlsym(lib,"nvmlDeviceGetName");
+  if(init == NULL || count == NULL || handle == NULL || nvml_energy == NULL || nvml_name == NULL || init() != 0)
+    return nvml_state;
+  unsigned int n = 0;
+  if(count(&n) != 0)
+    return nvml_state;
+  for(unsigned int i = 0;i < n && nvml_n_gpus < NVML_MAX_GPUS;i++)
+  {
+    unsigned long long mj;
+    if(handle(i,&nvml_gpu[nvml_n_gpus]) == 0 && nvml_energy(nvml_gpu[nvml_n_gpus],&mj) == 0) // skip GPUs without the counter
+      nvml_n_gpus++;
+  }
+  if(nvml_n_gpus > 0)
+    nvml_state = 1;
+  return nvml_state;
+}
+
+static void gpu_energy_read(gpu_energy_t *g)
+{
+  g->n = 0;
+  if(nvml_open() != 1)
+    return;
+  for(unsigned int i = 0;i < nvml_n_gpus;i++)
+  {
+    unsigned long long mj;
+    if(nvml_energy(nvml_gpu[i],&mj) != 0)
+    {
+      g->n = 0; // a failed reading: the whole measurement is NA
+      return;
+    }
+    g->joules[g->n++] = 1.0e-3 * (double)mj; // milli-joules -> joules (a 64-bit counter, it does not wrap)
+  }
+}
+
+// joules used by all GPUs between two readings, NAN if not available
+static double gpu_joules(const gpu_energy_t *before,const gpu_energy_t *after)
+{
+  double total = 0.0;
+  if(before->n == 0 || before->n != after->n)
+    return NAN;
+  for(int i = 0;i < before->n;i++)
+    total += after->joules[i] - before->joules[i];
+  return total;
+}
+
+
+//
+// machine name (Z1): "CPU model (N cores)", plus " + GPU name" for each NVIDIA GPU found by NVML
 //
 
 static void machine_name(char *name,size_t size)
@@ -122,6 +210,14 @@ static void machine_name(char *name,size_t size)
     fclose(fp);
   }
   snprintf(name,size,"%s (%ld cores)",model,sysconf(_SC_NPROCESSORS_ONLN));
+  if(nvml_open() == 1)
+    for(unsigned int i = 0;i < nvml_n_gpus;i++)
+    {
+      char gpu[96];
+      size_t used = strlen(name);
+      if(nvml_name(nvml_gpu[i],gpu,(unsigned int)sizeof(gpu)) == 0 && used < size)
+        snprintf(name + used,size - used," + %s",gpu);
+    }
 }
 
 
@@ -163,6 +259,43 @@ static double median(double *v,int n)
 
 
 //
+// CSV: the header of the current version; a file written by an older version (fewer columns) gets its first line
+// replaced, so every row is read with the same column names (old rows simply have the new columns empty)
+//
+
+#define BENCH_CSV_HEADER "date,label,machine,engine,file,tail_chunks,zero_bits,seconds,attempts,attempts_per_min,hits," \
+                         "energy_J,attempts_per_J,gpu_energy_J,attempts_per_J_gpu,attempts_per_J_cpu_gpu"
+
+static void csv_upgrade_header(const char *csv_name)
+{
+  FILE *fp = fopen(csv_name,"r");
+  if(fp == NULL)
+    return;
+  fseek(fp,0L,SEEK_END);
+  long size = ftell(fp);
+  rewind(fp);
+  char *text = (size > 0) ? (char *)malloc((size_t)size + 1u) : NULL;
+  if(text == NULL || fread(text,1,(size_t)size,fp) != (size_t)size)
+  {
+    fclose(fp);
+    free(text);
+    return;
+  }
+  fclose(fp);
+  text[size] = '\0';
+  char *rest = strchr(text,'\n');
+  size_t first_len = (rest != NULL) ? (size_t)(rest - text) : (size_t)size;
+  if(strncmp(text,"date,",5) == 0 && (first_len != strlen(BENCH_CSV_HEADER) || strncmp(text,BENCH_CSV_HEADER,first_len) != 0))
+    if((fp = fopen(csv_name,"w")) != NULL)
+    {
+      fprintf(fp,"%s%s",BENCH_CSV_HEADER,(rest != NULL) ? rest : "\n");
+      fclose(fp);
+    }
+  free(text);
+}
+
+
+//
 // bench(): the whole protocol; returns 0, or -1 if the CSV file could not be written
 //
 
@@ -171,10 +304,12 @@ static int bench(const engine_info_t *e,const search_job_t *job,const char *file
                  u64_t first,const char *label,const char *csv_name)
 {
   double per_min[BENCH_MAX_REPEATS],per_joule[BENCH_MAX_REPEATS],watts[BENCH_MAX_REPEATS],elapsed;
+  double gpu_per_joule[BENCH_MAX_REPEATS],gpu_watts[BENCH_MAX_REPEATS],all_per_joule[BENCH_MAX_REPEATS];
   char machine[256],date[32];
   u64_t counter = first,attempts;
   int n_hits,status = 0;
   rapl_t r0,r1;
+  gpu_energy_t g0,g1;
   time_t now = time(NULL);
 
   if(repeats < 1) repeats = 1;
@@ -185,19 +320,30 @@ static int bench(const engine_info_t *e,const search_job_t *job,const char *file
   printf("benchmark: engine %s, %s (%d tail chunk%s), %d x %.0f s after %.0f s warm-up\n",e->name,file_name,
          job->n_tail_chunks,(job->n_tail_chunks == 1) ? "" : "s",repeats,seconds,BENCH_WARMUP_SECONDS);
   fflush(stdout);
+  if(csv_name != NULL)
+    csv_upgrade_header(csv_name);
   (void)bench_run(e,job,BENCH_WARMUP_SECONDS,&counter,&n_hits,&elapsed); // warm-up, not counted
   for(int r = 0;r < repeats;r++)
   {
     rapl_read(&r0);
+    gpu_energy_read(&g0);
     attempts = bench_run(e,job,seconds,&counter,&n_hits,&elapsed);
+    gpu_energy_read(&g1);
     rapl_read(&r1);
-    double joules = rapl_joules(&r0,&r1);
+    double joules = rapl_joules(&r0,&r1),gjoules = gpu_joules(&g0,&g1);
     per_min[r] = 60.0 * (double)attempts / elapsed;
     per_joule[r] = (isnan(joules) || joules <= 0.0) ? NAN : (double)attempts / joules;
     watts[r] = (isnan(joules) || joules <= 0.0) ? NAN : joules / elapsed;
+    gpu_per_joule[r] = (isnan(gjoules) || gjoules <= 0.0) ? NAN : (double)attempts / gjoules;
+    gpu_watts[r] = (isnan(gjoules) || gjoules <= 0.0) ? NAN : gjoules / elapsed;
+    all_per_joule[r] = (isnan(per_joule[r]) || isnan(gpu_per_joule[r])) ? NAN : (double)attempts / (joules + gjoules);
     printf("  run %d: %.4g attempts/min",r + 1,per_min[r]);
     if(!isnan(per_joule[r]))
-      printf(", %.1f W, %.4g attempts/J",watts[r],per_joule[r]);
+      printf(", CPU %.1f W, %.4g attempts/J",watts[r],per_joule[r]);
+    if(!isnan(gpu_per_joule[r]))
+      printf(", GPU %.1f W, %.4g attempts/J",gpu_watts[r],gpu_per_joule[r]);
+    if(!isnan(all_per_joule[r]))
+      printf(", CPU+GPU %.4g attempts/J",all_per_joule[r]);
     printf("\n");
     fflush(stdout);
     if(csv_name != NULL)
@@ -211,18 +357,27 @@ static int bench(const engine_info_t *e,const search_job_t *job,const char *file
       else
       {
         if(ftell(fp) == 0) // new file: write the header first
-          fprintf(fp,"date,label,machine,engine,file,tail_chunks,zero_bits,seconds,attempts,attempts_per_min,hits,energy_J,attempts_per_J\n");
+          fprintf(fp,"%s\n",BENCH_CSV_HEADER);
         fprintf(fp,"%s,%s,\"%s\",%s,%s,%d,%d,%.3f,%llu,%.0f,%d,",date,label,machine,e->name,file_name,job->n_tail_chunks,
                 job->zero_bits,elapsed,(unsigned long long)attempts,per_min[r],n_hits);
         if(isnan(per_joule[r]))
-          fprintf(fp,"NA,NA\n");
+          fprintf(fp,"NA,NA,");
         else
-          fprintf(fp,"%.3f,%.0f\n",joules,per_joule[r]);
+          fprintf(fp,"%.3f,%.0f,",joules,per_joule[r]);
+        if(isnan(gpu_per_joule[r]))
+          fprintf(fp,"NA,NA,");
+        else
+          fprintf(fp,"%.3f,%.0f,",gjoules,gpu_per_joule[r]);
+        if(isnan(all_per_joule[r]))
+          fprintf(fp,"NA\n");
+        else
+          fprintf(fp,"%.0f\n",all_per_joule[r]);
         fclose(fp);
       }
     }
   }
   double m = median(per_min,repeats),mj = median(per_joule,repeats),mw = median(watts,repeats);
+  double gj = median(gpu_per_joule,repeats),gw = median(gpu_watts,repeats),aj = median(all_per_joule,repeats);
   printf("machine:        %s%s%s\n",machine,(label[0] != '\0') ? ", label " : "",label);
   printf("attempts/min:   %.4g  (median of %d)\n",m,repeats);
   printf("attempts/s:     %.4g\n",m / 60.0);
@@ -231,6 +386,10 @@ static int bench(const engine_info_t *e,const search_job_t *job,const char *file
     printf("energy:         NA (RAPL counters not readable: sudo chmod a+r /sys/class/powercap/intel-rapl:*/energy_uj)\n");
   else
     printf("energy:         %.1f W, %.4g attempts/J  (whole CPU package, not only this program)\n",mw,mj);
+  if(!isnan(gj))
+    printf("GPU energy:     %.1f W, %.4g attempts/J  (whole GPU board, NVML)\n",gw,gj);
+  if(!isnan(aj))
+    printf("CPU+GPU energy: %.1f W, %.4g attempts/J\n",mw + gw,aj);
   return status;
 }
 

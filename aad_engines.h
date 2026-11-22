@@ -46,7 +46,7 @@ static const engine_info_t engines[] =
   { "omp_scalar", search_omp_scalar, 1ul << 26 },
 #endif
 #ifdef AAD_CUDA
-  { "cuda", search_cuda, 1ul << 30 },
+  { "cuda", search_cuda, CUDA_BATCH },
 #endif
 };
 

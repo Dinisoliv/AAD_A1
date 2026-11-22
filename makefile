@@ -72,7 +72,7 @@ ENGINE     = scalar
 BENCH_FILE = examples/example_frame_001.ppm
 THREADS    = 1 2 4 6 8 10 12 14 16 18 20
 
-.PHONY:	all test bench scaling clean
+.PHONY:	all test bench scaling clean cuda_resources
 
 all:	sha1_search search_tests sha1_file
 
@@ -110,6 +110,14 @@ cuda_step1:	cuda_step1.c search_cuda_kernel.cubin $(SEARCH_HEADERS) aad_cuda_uti
 cuda_step2:	cuda_step2.c search_cuda_kernel.cubin $(SEARCH_HEADERS) aad_cuda_utilities.h
 	cc $(SEARCH_CFLAGS) -I$(CUDA_DIR)/include $< -o $@ -lcuda $(SEARCH_LIBS)
 
+# step 4, tuning: make cuda_tune && ./cuda_tune [FILE] [SECONDS] [CSV]
+cuda_tune:	cuda_tune.c search_cuda_kernel.cubin $(SEARCH_HEADERS) aad_engine_cuda.h aad_cuda_utilities.h
+	cc $(SEARCH_CFLAGS) -I$(CUDA_DIR)/include $< -o $@ -lcuda $(SEARCH_LIBS)
+
+# registers / local memory (spills) used by the kernels: make cuda_resources
+cuda_resources:	aad_search_cuda_kernel.cu
+	nvcc -arch=$(CUDA_ARCH) --resource-usage -I$(CUDA_DIR)/include --cubin $< -o /dev/null
+
 
 #
 # clean up
@@ -121,7 +129,7 @@ clean:
 	rm -f parse_png
 	rm -f a.out
 	rm -f sha1_search search_tests sha1_file test_midstate test_nonce
-	rm -f cuda_step1 cuda_step2 search_cuda_kernel.cubin
+	rm -f cuda_step1 cuda_step2 cuda_tune search_cuda_kernel.cubin
 
 
 #

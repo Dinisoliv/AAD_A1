@@ -9,7 +9,7 @@
 //   program end:  terminate_cuda() (atexit)
 //
 // decisions: driver API (like the teacher), CUDA_PER_THREAD consecutive counters per thread (contiguous split,
-//            odometer), job in __constant__ memory, hits with atomicAdd, batch of 2^30 counters (aad_engines.h)
+//            odometer), job in __constant__ memory, hits with atomicAdd, batch of CUDA_BATCH counters (aad_engines.h)
 //
 // build: only when AAD_CUDA is defined (make CUDA=1 ...), needs -I$(CUDA_DIR)/include and -lcuda
 //
@@ -21,9 +21,17 @@
 
 #include "aad_cuda_utilities.h"
 
+// tuning (step 4, cuda_tune): the defaults below are the fastest values measured on the RTX 4090;
+// override at compile time with -DCUDA_PER_THREAD=... / -DCUDA_BATCH=..., or at run time (cuda_tune) through
+// search_cuda_per_thread (the batch is the engine's entry in aad_engines.h)
 #ifndef CUDA_PER_THREAD
-# define CUDA_PER_THREAD 64u // counters per thread (tuning: compile with -DCUDA_PER_THREAD=...)
+# define CUDA_PER_THREAD 64u            // counters per thread
 #endif
+#ifndef CUDA_BATCH
+# define CUDA_BATCH      (1ull << 30)   // counters per search_cuda() call (one kernel launch)
+#endif
+
+static u32_t search_cuda_per_thread = CUDA_PER_THREAD;
 
 static cuda_data_t search_cuda_cd;
 static search_job_t search_cuda_job; // copy of the job that is in c_job (to copy it again only when it changes)
@@ -55,7 +63,7 @@ static void search_cuda_init(void)
 __attribute__((unused))
 static int search_cuda(const search_job_t *job,u64_t first,u64_t count,u64_t *hits,int max_hits)
 {
-  u32_t *storage,per_thread = CUDA_PER_THREAD;
+  u32_t *storage,per_thread = (search_cuda_per_thread < 1u) ? 1u : search_cuda_per_thread;
   u64_t n_threads;
 
   if(count == 0u)

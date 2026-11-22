@@ -10,6 +10,7 @@ test_midstate
 test_nonce
 cuda_step1
 cuda_step2
+cuda_tune
 *.o
 *.cubin
 *.wasm
