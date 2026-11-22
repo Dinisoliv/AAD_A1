@@ -25,7 +25,7 @@
 // override at compile time with -DCUDA_PER_THREAD=... / -DCUDA_BATCH=..., or at run time (cuda_tune) through
 // search_cuda_per_thread (the batch is the engine's entry in aad_engines.h)
 #ifndef CUDA_PER_THREAD
-# define CUDA_PER_THREAD 64u            // counters per thread
+# define CUDA_PER_THREAD 512u           // counters per thread (cuda_tune, RTX 4090: 128..4096 within 2%, 64 is -3%)
 #endif
 #ifndef CUDA_BATCH
 # define CUDA_BATCH      (1ull << 30)   // counters per search_cuda() call (one kernel launch)
