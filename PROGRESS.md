@@ -14,7 +14,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | Part | Done | In progress | Todo | Who |
 |---|---|---|---|---|
 | Common part | ✅ 6 of 6 tasks | 0 | 0 | Rafael |
-| Group 1: CPU SIMD line | 2 of 8 | 4 | 2 | Rafael + Guilherme |
+| Group 1: CPU SIMD line | 3 of 8 | 3 | 2 | Rafael + Guilherme |
 | Group 2: GPU line | 0 of 8 | 3 (CUDA engine, tuning, GPU energy: on branch `cuda-engine`, not merged) | 5 | Dinis |
 | Unassigned | 0 of 2 | 0 | 2 | |
 | Planning | work plan + ideas list | | | Dinis |
@@ -44,6 +44,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | 2026-11-22 | Dinis | Group 2: `cuda_tune` sweep, NVML GPU energy in the benchmark, RTX 4090 defaults, fast 1-chunk kernel (step 5) | 3 commits, branch `cuda-engine` |
 | 2026-11-22 | Rafael | Status check: NEON engine run and tested on an Apple M5; `make` fails on macOS (`-fopenmp`) | (no commit) |
 | 2026-11-22 | Rafael | macOS build in the makefile (Homebrew libomp if installed, else no OpenMP); Linux unchanged | `Add macOS build to makefile and update progress log` |
+| 2026-11-23 | Rafael | Group 1: PPM front-end finished (teacher's header rule, output checked with `aad_ppm.h`, 32-bit neon hit) | `Finish PPM front-end: teacher's header rule and output read by aad_ppm.h` |
 
 ---
 
@@ -287,7 +288,7 @@ make bench LABEL=thinkpad              # 3 x 60 s scalar benchmark -> results.cs
 | Task | Type | Status | Who | Notes |
 |---|---|---|---|---|
 | PDF front-end | mandatory | ✅ | Guilherme | `prepare_pdf()` in `aad_formats.h`; 32-bit hit, `pdfinfo` OK |
-| PPM front-end | mandatory | 🔄 | Rafael | minimal version in `aad_formats.h` (LSB nonce, 1-chunk sizing); finds hits |
+| PPM front-end | mandatory | ✅ | Rafael | `prepare_ppm()` in `aad_formats.h` (LSB nonce, 1-chunk sizing); 32-bit hit read by the teacher's `aad_ppm.h` |
 | SIMD engine AVX / NEON | mandatory | ✅ AVX · ✅ NEON (run and tested on an Apple M5, 2026-11-22) | Guilherme | `aad_engine_simd.h`; avx 1.53x scalar (i7-12700H, 5 s runs); neon 1.77x scalar (Apple M5, 5 s runs) |
 | SIMD engine AVX2 / AVX-512 | optional | 🔄 AVX2 ✅ · AVX-512 needs a machine with it | Guilherme | same macro; avx2 2.58x scalar |
 | OpenMP | recommended | 🔄 engine ✅, quick scaling curve ✅, report runs with energy to do | Guilherme | `aad_engine_openmp.h`; 20 threads = 5.8x one thread, 14x scalar |
@@ -388,6 +389,29 @@ Reading: 1 thread = the plain avx2 engine (no OpenMP overhead); best = 2.6e8/s =
 and the 2nd thread of a P-core shares its SIMD units. To do: `make scaling` with RAPL readable (watts, attempts/J per thread count),
 on AC power, with the power profile recorded.
 
+### Group 1: PPM front-end (finished, 2026-11-23)
+
+**What:** the minimal PPM front-end of step 5 (decisions L1, M2) becomes the finished Group 1 task: "valid PPM with hit".
+
+**How:**
+- `prepare_ppm()` now follows exactly the header rule of the teacher's `read_ppm_file()` (`aad_ppm.h`): `P6`, width, height,
+  `255`, then exactly one `'\n'` (before: any white-space character was accepted there). `<ctype.h>` is no longer needed.
+- `search_tests` section 5 gained a check: example PPM + counter 1150101451 → `hash[4] == 0`, the saved file is read by the
+  teacher's `read_ppm_file()`, same width/height, and the only RGB bytes that differ are in the last 42 (the nonce) and differ
+  only in the LSB. The "bad files" check also rejects a space instead of the `'\n'` after `255`.
+- `aad_ppm.h` added to `SEARCH_HEADERS` in the makefile (it is now included by `search_tests`).
+
+**Decisions:**
+- PPA: same header rule as the teacher (no `#` comments, max value 255, `'\n'` after it): every file we accept or write is also
+  read by the course code. Full netpbm spec not supported.
+- PPB: validity proven by a test with the teacher's reader (automatic, every `make test`), not only by opening the image by hand.
+- PPC: a real 32-bit run with `neon` on the M5 recorded in Results.
+
+**Test:** `make test` → `ALL 40 CHECKS PASSED` (M5). The new check was shown to fail on purpose with: a wrong counter, a changed
+byte outside the nonce, and a changed second-lowest bit inside the nonce. Real run: `./sha1_search -e neon examples/example_frame_001.ppm`
+→ counter 1150101451 in 79.6 s, `shasum` = `c8577147ed9038976bfa23b9fba717f600000000`; 20 bytes differ from the original, all in
+the last 42; macOS `sips` converts it to PNG (195 x 195) and it looks the same as the original.
+
 ### Group 1: NEON on Apple M5 (status check, 2026-11-22)
 
 **What:** the `neon` instance of `DEFINE_SIMD_ENGINE` was compiled but never run; it was tested on an Apple M5 (arm64, 10 cores).
@@ -467,6 +491,8 @@ Search runs:
 | 2026-11-14 | Intel Xeon @ 2.10 GHz (cloud VM, 1 core) | scalar | `example_frame_001.ppm` (1 tail chunk) | 32 | 1,150,101,452 | 96.3 s | 7.2e8 | hit, counter 1150101451, SHA1 `c8577147ed9038976bfa23b9fba717f600000000` |
 
 | 2026-11-18 | Intel Core i7-12700H | avx2 | `deti_4_2_37_original.pdf` (1 tail chunk) | 32 | 4,051,364,714 | 78.0 s | 3.1e9 | hit, counter 4051364713, SHA1 `f04350e83b1f1bb340ae2c81f7b9b10e00000000` (= teacher's) |
+
+| 2026-11-23 | Apple M5 (10 cores) | neon | `example_frame_001.ppm` (1 tail chunk) | 32 | 1,150,101,452 | 79.6 s | 8.7e8 | hit, counter 1150101451, SHA1 `c8577147ed9038976bfa23b9fba717f600000000` (= scalar's) |
 
 Reproduce instantly: `./sha1_search -s 1150101451 examples/example_frame_001.ppm`.
 Expected time per 32-bit hit at this speed: 2^32 / (7.2e8 / 60) ≈ 6 minutes (this run was lucky).

@@ -68,7 +68,7 @@ endif
 SEARCH_LIBS    = -lm $(SEARCH_LDLIBS)
 SEARCH_HEADERS = aad_data_types.h aad_sha1.h aad_sha1_cpu.h aad_png_crc.h aad_search.h aad_file_core.h \
                  aad_formats.h aad_engines.h aad_engine_scalar.h aad_engine_simd.h aad_engine_openmp.h \
-                 aad_bench.h makefile
+                 aad_bench.h aad_ppm.h makefile
 
 LABEL      = $(shell hostname)
 ENGINE     = scalar
