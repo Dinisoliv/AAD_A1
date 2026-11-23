@@ -107,6 +107,17 @@ void search_cuda_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t *storage)
 //   search_cuda_fast_loop<NK> is a C++ template, and each thread jumps to the right copy with a switch
 //   (threads of a warp almost always have the same NK, so they stay together)
 //   the rounds use the teacher's SHA1_S (state mixing) and SHA1_D (data mixing) macros from aad_sha1.h
+//   3. (C) the next nonce without next_nonce(): next_nonce() reads and writes tail[] bytes at positions only known at
+//      run time, which the GPU cannot do with registers (each access becomes a chain of selects over the 16 words);
+//      instead the changing digits live in the WINDOW of words NK..NK+3 (constant indices, all registers), stored as
+//      one big-endian 128-bit number s where each changing digit byte holds digit + (256 - radix):
+//        - +1 on the last digit is a plain 128-bit addition: a digit at radix-1 holds 255, so it wraps to 0 and the
+//          carry moves to the previous digit by itself
+//        - a wrapped digit byte is 0 and must become 256 - radix (digit 0): found with a zero-byte test, fixed with +
+//        - nonce byte = nonce_base + digit, so word = s + bb with bb = base bytes - (256 - radix) bytes (no byte ever
+//          overflows or borrows, so plain 32-bit additions are exact)
+//      about 30 simple instructions per attempt; a thread whose changing digits do not fit in 4 words (very rare: only
+//      when its range crosses a long carry) uses the old loop with next_nonce()
 //
 
 #define T                u32_t
@@ -125,9 +136,10 @@ void search_cuda_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t *storage)
   }                                                                \
   while(0)
 
-// counters first+start .. first+end-1, words 0..NK-1 of tail[] do not change in this range
+// counters first+start .. first+end-1, words 0..NK-1 of tail[] do not change in this range; next nonce with
+// next_nonce() (the step 5 loop, now only the fallback of the loop below)
 template <int NK>
-__device__ static void search_cuda_fast_loop(u32_t *tail,u64_t first,u64_t start,u64_t end,u32_t mask,u32_t *storage)
+__device__ static void search_cuda_fast_loop_odometer(u32_t *tail,u64_t first,u64_t start,u64_t end,u32_t mask,u32_t *storage)
 {
   u32_t wc[16],w[16],a,b,c,d,e;
 
@@ -172,6 +184,92 @@ __device__ static void search_cuda_fast_loop(u32_t *tail,u64_t first,u64_t start
   }
 }
 
+// the same with the window of item 3: changing digit bytes are pc..pl (tail offsets), all inside words NK..NK+3
+template <int NK>
+__device__ static void search_cuda_fast_loop(const u32_t *tail,u64_t first,u64_t start,u64_t end,u32_t mask,
+                                             u32_t *storage,int pc,int pl)
+{
+  constexpr int WS = (16 - NK < 4) ? 16 - NK : 4; // window size (smaller at the end of the chunk)
+  const u32_t ex = (u32_t)(256 - c_job.radix) & 0xFFu;
+  u32_t wc[16],w[16],s[WS],bb[WS],hm[WS],inc[WS],a,b,c,d,e;
+
+#pragma unroll
+  for(int i = 0;i < 16;i++)
+    wc[i] = tail[i];
+  // the window: s (digits + ex), bb (to get the word back), hm (0x80 in each changing byte), inc (+1 on the last digit)
+#pragma unroll
+  for(int i = 0;i < WS;i++)
+  {
+    u32_t base = 0u,exw = 0u,h = 0u;
+    for(int k = 0;k < 4;k++)
+    {
+      int pos = 4 * (NK + i) + k,shift = 8 * (3 - k);
+      if(pos >= pc && pos <= pl)
+      {
+        base |= (u32_t)c_job.nonce_base[pos - c_job.nonce_pos] << shift;
+        exw |= ex << shift;
+        h |= 0x80u << shift;
+      }
+    }
+    bb[i] = base - exw;
+    s[i] = tail[NK + i] - bb[i];
+    hm[i] = h;
+    inc[i] = ((pl >> 2) == NK + i) ? 1u << (8 * (3 - (pl & 3))) : 0u;
+  }
+  // rounds 0..NK-1: once
+  a = c_job.midstate[0];
+  b = c_job.midstate[1];
+  c = c_job.midstate[2];
+  d = c_job.midstate[3];
+  e = c_job.midstate[4];
+#pragma unroll
+  for(int t = 0;t < NK;t++)
+  {
+    w[t] = wc[t];
+    SHA1_S(SHA1_F1,t,SHA1_K1);
+  }
+  const u32_t a0 = a,b0 = b,c0 = c,d0 = d,e0 = e,h4 = c_job.midstate[4];
+  for(u64_t k = start;k < end;k++)
+  {
+    // the 16 words: constants, except the window
+#pragma unroll
+    for(int i = 0;i < 16;i++)
+      w[i] = wc[i];
+#pragma unroll
+    for(int i = 0;i < WS;i++)
+      w[NK + i] = s[i] + bb[i];
+    a = a0;
+    b = b0;
+    c = c0;
+    d = d0;
+    e = e0;
+    // rounds NK..75
+#pragma unroll
+    for(int t = NK;t < 76;t++)
+      SHA1_ROUND(t);
+    if(((h4 + ROTATE(a,30)) & mask) == 0u) // hash[4]
+    {
+      u32_t idx = atomicAdd(&storage[0],1u);
+      if(idx < CUDA_MAX_HITS)
+      {
+        storage[1u + 2u * idx] = (u32_t)(first + k);
+        storage[2u + 2u * idx] = (u32_t)((first + k) >> 32);
+      }
+    }
+    // next nonce: s + inc (128 bits, last word first), then the wrapped digit bytes (now 0) become ex
+    u32_t carry = 0u;
+#pragma unroll
+    for(int i = WS - 1;i >= 0;i--)
+    {
+      u64_t sum = (u64_t)s[i] + (u64_t)inc[i] + (u64_t)carry;
+      s[i] = (u32_t)sum;
+      carry = (u32_t)(sum >> 32);
+      u32_t z = ~(((s[i] & 0x7F7F7F7Fu) + 0x7F7F7F7Fu) | s[i]) & hm[i]; // 0x80 in each changing byte that is 0
+      s[i] += (z >> 7) * ex;
+    }
+  }
+}
+
 extern "C" __global__ __launch_bounds__(RECOMENDED_CUDA_BLOCK_SIZE,1)
 void search_cuda_fast_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t *storage)
 {
@@ -196,13 +294,20 @@ void search_cuda_fast_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t *sto
     y /= radix;
     changing++;
   }
-  int nk = (c_job.nonce_pos + c_job.nonce_len - changing) >> 2; // word of the first nonce byte that changes
+  int pl = c_job.nonce_pos + c_job.nonce_len - 1;     // last nonce byte (last digit)
+  int pc = pl + 1 - changing;                          // first nonce byte that changes
+  int nk = pc >> 2;                                    // its word
   if(nk > 15)
     nk = 15; // only when the thread has a single counter (nothing changes)
   u32_t mask = hit_mask(c_job.zero_bits);
+  if(x != y || (pl >> 2) >= nk + 4)
+  { // the range wraps around the whole nonce (tiny nonces only), or the changing digits do not fit in the window (rare)
+    search_cuda_fast_loop_odometer<0>(tail,first,start,end,mask,storage);
+    return;
+  }
   switch(nk)
   {
-#   define FAST_CASE(k) case k: search_cuda_fast_loop<k>(tail,first,start,end,mask,storage); break;
+#   define FAST_CASE(k) case k: search_cuda_fast_loop<k>(tail,first,start,end,mask,storage,pc,pl); break;
     FAST_CASE(0)  FAST_CASE(1)  FAST_CASE(2)  FAST_CASE(3)  FAST_CASE(4)  FAST_CASE(5)  FAST_CASE(6)  FAST_CASE(7)
     FAST_CASE(8)  FAST_CASE(9)  FAST_CASE(10) FAST_CASE(11) FAST_CASE(12) FAST_CASE(13) FAST_CASE(14) FAST_CASE(15)
 #   undef FAST_CASE
