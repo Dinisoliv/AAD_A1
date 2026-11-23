@@ -330,42 +330,72 @@ __device__ static void search_cuda_fast_loop(const u32_t *tail,u64_t first,u64_t
   }
 }
 
+// the smallest value among the 32 threads of a warp (every thread of the warp must call it: block sizes are multiples
+// of 32); the CPU simulation of this file defines AAD_WARP_MIN and its own warp_min()
+#ifndef AAD_WARP_MIN
+__device__ static int warp_min(int v)
+{
+# if __CUDA_ARCH__ >= 800
+  return __reduce_min_sync(0xFFFFFFFFu,v);
+# else
+  for(int o = 16;o > 0;o >>= 1)
+  {
+    int u = __shfl_xor_sync(0xFFFFFFFFu,v,o);
+    v = (u < v) ? u : v;
+  }
+  return v;
+# endif
+}
+#endif
+
 extern "C" __global__ __launch_bounds__(RECOMENDED_CUDA_BLOCK_SIZE,1)
 void search_cuda_fast_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t *storage)
 {
   u64_t n = (u64_t)threadIdx.x + (u64_t)blockDim.x * (u64_t)blockIdx.x;
-  u64_t start = n * (u64_t)per_thread,end;
+  u64_t start = n * (u64_t)per_thread,end = 0u;
   u32_t tail[16];
+  int active = (start < count),odometer = 0,nk = 15,pc = 0;
+  int pl = c_job.nonce_pos + c_job.nonce_len - 1; // last nonce byte (last digit)
 
-  if(start >= count)
-    return;
-  end = start + (u64_t)per_thread;
-  if(end > count)
-    end = count;
-  for(int i = 0;i < 16;i++)
-    tail[i] = c_job.tail[i];
-  write_nonce(&c_job,tail,first + start);
-  // how many low digits change in this thread's range: the digits of the first and the last counter differ only there
-  u64_t x = first + start,y = first + end - 1u,radix = (u64_t)c_job.radix;
-  int changing = 0;
-  while(x != y && changing < c_job.nonce_len)
+  // no early return before warp_min(): the threads with nothing to do (end of the last block) take part with nk = 15
+  if(active)
   {
-    x /= radix;
-    y /= radix;
-    changing++;
+    end = start + (u64_t)per_thread;
+    if(end > count)
+      end = count;
+    for(int i = 0;i < 16;i++)
+      tail[i] = c_job.tail[i];
+    write_nonce(&c_job,tail,first + start);
+    // how many low digits change in this thread's range: the digits of the first and the last counter differ only there
+    u64_t x = first + start,y = first + end - 1u,radix = (u64_t)c_job.radix;
+    int changing = 0;
+    while(x != y && changing < c_job.nonce_len)
+    {
+      x /= radix;
+      y /= radix;
+      changing++;
+    }
+    pc = pl + 1 - changing; // first nonce byte that changes
+    nk = pc >> 2;           // its word
+    if(nk > 15)
+      nk = 15; // only when the thread has a single counter (nothing changes)
+    // the range wraps around the whole nonce (tiny nonces only), or the changing digits do not fit in the window (rare)
+    odometer = (x != y || (pl >> 2) >= nk + 4);
   }
-  int pl = c_job.nonce_pos + c_job.nonce_len - 1;     // last nonce byte (last digit)
-  int pc = pl + 1 - changing;                          // first nonce byte that changes
-  int nk = pc >> 2;                                    // its word
-  if(nk > 15)
-    nk = 15; // only when the thread has a single counter (nothing changes)
+  // the same NK for the whole warp (the smallest one, which is correct for every thread: it only means more rounds per
+  // attempt for some); with different NKs the threads of a warp would run several copies of the loop one after the
+  // other (PDF, radix 10: in almost every warp 1 or 2 threads cross a multiple of 1000, so their NK is one less)
+  // the odometer threads do not take part (nk = 15), so they cannot pull the others out of the window
+  int nkw = warp_min(odometer ? 15 : nk);
+  if(!active)
+    return;
   u32_t mask = hit_mask(c_job.zero_bits);
-  if(x != y || (pl >> 2) >= nk + 4)
-  { // the range wraps around the whole nonce (tiny nonces only), or the changing digits do not fit in the window (rare)
+  if(odometer)
+  {
     search_cuda_fast_loop_odometer<0>(tail,first,start,end,mask,storage);
     return;
   }
-  switch(nk)
+  switch(nkw)
   {
 #   define FAST_CASE(k) case k: search_cuda_fast_loop<k>(tail,first,start,end,mask,storage,pc,pl); break;
     FAST_CASE(0)  FAST_CASE(1)  FAST_CASE(2)  FAST_CASE(3)  FAST_CASE(4)  FAST_CASE(5)  FAST_CASE(6)  FAST_CASE(7)
