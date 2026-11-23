@@ -11,8 +11,6 @@
 #ifndef AAD_FORMATS
 #define AAD_FORMATS
 
-#include <ctype.h>
-
 
 //
 // PPM (binary P6, max value 255): header "P6\nWIDTH HEIGHT\n255\n" followed by 3*WIDTH*HEIGHT bytes of RGB data
@@ -23,6 +21,8 @@
 // M2: if the last (partial) chunk has 36..55 file bytes, those bytes ARE the nonce: nonce + padding then fit in ONE
 //     chunk, so one attempt = one sha1_update() (about 2x faster); otherwise 40 bytes (the tail may need 2 chunks)
 //     (55 is the most that fits: 55 + 1 (0x80) + 8 (length) = 64; 36 bits still give 2^36 >> 2^32 counters)
+// PPA: the same header rule as the teacher's read_ppm_file() (aad_ppm.h): no '#' comments, max value 255,
+//      and exactly one '\n' after it, so every file we accept (and write) is also read by the teacher's code
 //
 
 __attribute__((unused))
@@ -35,12 +35,12 @@ static int prepare_ppm(const char *file_name,int zero_bits,file_buf_t *f,search_
     return -1;
   // header: %n stores how many characters sscanf() consumed (= where the max value ends)
   if(f->size < 16 || sscanf((const char *)f->data,"P6 %d %d %d%n",&width,&height,&max_value,&header_size) != 3 ||
-     max_value != 255 || !isspace(f->data[header_size]))
+     max_value != 255 || f->data[header_size] != '\n')
   {
-    fprintf(stderr,"prepare_ppm(\"%s\"): not a binary P6 PPM file with max value 255\n",file_name);
+    fprintf(stderr,"prepare_ppm(\"%s\"): not a binary P6 PPM file with max value 255 followed by a new line\n",file_name);
     return -1;
   }
-  header_size++; // exactly one white-space character separates the header from the RGB data
+  header_size++; // exactly one '\n' separates the header from the RGB data (PPA)
   if(f->size != (long)header_size + 3L * width * height)
   {
     fprintf(stderr,"prepare_ppm(\"%s\"): file size does not match the header\n",file_name);

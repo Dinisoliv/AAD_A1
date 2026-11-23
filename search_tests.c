@@ -8,7 +8,7 @@
 //   2. midstate      for every nonce position near the end of every example file, midstate + tail = full SHA1
 //   3. nonce         byte helpers, hit_mask(), odometer = divisions (carries, wrap-around)
 //   4. teacher       PDF template + counter 004051364713 = the teacher's final PDF; PNG tEXt CRC recomputed exactly
-//   5. PPM front-end 1-chunk and 2-chunk nonce sizing, bad files rejected
+//   5. PPM front-end 1-chunk and 2-chunk nonce sizing, a 32-bit hit read by the teacher's aad_ppm.h, bad files rejected
 //   5b. PDF front-end comment inserted before startxref reproduces the teacher's final PDF; template reused; filler alignment
 //   5c. PNG front-end "counter" tEXt chunk before IEND: 1 tail chunk, good CRCs, reproduces the teacher's final PNG; chunk reused;
 //                    per-digit CRC tables (J2) = byte-by-byte CRC
@@ -31,6 +31,7 @@
 #include "aad_file_core.h"
 #include "aad_formats.h"
 #include "aad_engines.h"
+#include "aad_ppm.h" // the teacher's PPM reader: an independent check that our output PPM is still valid (PPB)
 
 static int n_checks = 0,n_failed = 0;
 
@@ -350,6 +351,28 @@ static void test_ppm_front_end(void)
   {
     check(job.nonce_len == 42 && job.radix == 2 && job.n_tail_chunks == 1,"example PPM: 42 LSB nonce, 1 tail chunk per attempt");
     check(odometer_agrees(&job,(1ull << 20) - 3000u,6000),"example PPM odometer = divisions (radix 2)");
+    // PPB: the 32-bit hit (counter 1150101451, found by scalar and omp) gives a valid image: the teacher's reader
+    // accepts it, same size, and only the LSBs of the last nonce_len RGB bytes differ from the original
+    static const char out_ppm[] = "/tmp/aad_search_tests_out.ppm";
+    u32_t hash[5];
+    ppm_t a = { .data = NULL },b = { .data = NULL };
+    apply_counter(&job,1150101451ull,&f);
+    sha1_buffer(f.data,f.size,hash);
+    int ok = hash[4] == 0u && save_file(out_ppm,&f) == 0 &&
+             read_ppm_file("examples/example_frame_001.ppm",&a) == 0 && read_ppm_file(out_ppm,&b) == 0 &&
+             a.width == b.width && a.height == b.height;
+    int changed = 0;
+    for(int i = 0;ok && i < a.rgb_size;i++)
+      if(a.rgb_data[i] != b.rgb_data[i])
+      {
+        changed++;
+        if((a.rgb_data[i] ^ b.rgb_data[i]) != 1 || i < a.rgb_size - job.nonce_len)
+          ok = 0;
+      }
+    check(ok && changed > 0,"example PPM + counter 1150101451: 32-bit hit, read by the teacher's read_ppm_file, only LSBs of the last 42 bytes changed");
+    free(a.data);
+    free(b.data);
+    unlink(out_ppm);
     free(f.data);
   }
   else
@@ -374,13 +397,16 @@ static void test_ppm_front_end(void)
   rejected = rejected && write_bytes("/tmp/aad_search_tests_bad.ppm",data,n + 48) == 0 && prepare_ppm("/tmp/aad_search_tests_bad.ppm",32,&f,&job) != 0;
   data[1] = '6'; // right header but one byte missing
   rejected = rejected && write_bytes("/tmp/aad_search_tests_bad.ppm",data,n + 47) == 0 && prepare_ppm("/tmp/aad_search_tests_bad.ppm",32,&f,&job) != 0;
+  data[n - 1] = ' '; // PPA: a space instead of the '\n' after 255 (the teacher's reader rejects it too)
+  rejected = rejected && write_bytes("/tmp/aad_search_tests_bad.ppm",data,n + 48) == 0 && prepare_ppm("/tmp/aad_search_tests_bad.ppm",32,&f,&job) != 0;
+  data[n - 1] = '\n';
   if(null != NULL)
   {
     stderr = saved;
     fclose(null);
   }
   unlink("/tmp/aad_search_tests_bad.ppm");
-  check(rejected,"rejects a PDF, a P5 file and a truncated P6 file");
+  check(rejected,"rejects a PDF, a P5 file, a truncated P6 file and a space instead of the new line after 255");
 }
 
 
