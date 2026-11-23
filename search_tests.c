@@ -16,6 +16,7 @@
 //   6. engines (R1)  every engine in aad_engines.h finds EXACTLY the same hits as the scalar engine,
 //                    (in any order: SIMD lanes and GPU threads report hits out of order),
 //                    and every scalar hit is checked with a full SHA1 of the modified file
+//   7. server + clients  the job as text (job_to_text -> job_from_text) gives the same job; bad lines are rejected
 //
 // a new engine is tested just by adding it to aad_engines.h and running this program again
 //
@@ -32,6 +33,7 @@
 #include "aad_formats.h"
 #include "aad_engines.h"
 #include "aad_ppm.h" // the teacher's PPM reader: an independent check that our output PPM is still valid (PPB)
+#include "aad_net.h" // server + clients: the job as text
 
 static int n_checks = 0,n_failed = 0;
 
@@ -288,6 +290,35 @@ static void test_teacher_pdf(void)
   free(fin.data);
 }
 
+// 7. (also used by section 4 for the PNG job, the only one with a CRC): job -> text -> job gives the same job
+static void check_job_text(const search_job_t *job,const char *name)
+{
+  static char text[NET_LINE_MAX];
+  static search_job_t back;
+  char what[200];
+  int ok = job_to_text(job,text,sizeof(text)) == 0 && job_from_text(text,&back) == 0 &&
+           back.n_tail_chunks == job->n_tail_chunks && back.nonce_pos == job->nonce_pos && back.nonce_len == job->nonce_len &&
+           back.radix == job->radix && back.zero_bits == job->zero_bits && back.crc_pos == job->crc_pos &&
+           (job->crc_pos < 0 || (back.crc_from == job->crc_from && back.crc_init == job->crc_init)) &&
+           memcmp(back.midstate,job->midstate,sizeof(job->midstate)) == 0 &&
+           memcmp(back.tail,job->tail,(size_t)(16 * job->n_tail_chunks) * sizeof(u32_t)) == 0 &&
+           memcmp(back.nonce_base,job->nonce_base,(size_t)job->nonce_len) == 0;
+  for(u64_t counter = 1000000u;ok && counter < 1001000u;counter++)
+  { // the engines only see the job: the same hash for every counter means the client searches exactly like the server
+    u32_t t1[MAX_TAIL_CHUNKS * 16],t2[MAX_TAIL_CHUNKS * 16],h1[5],h2[5];
+    memcpy(t1,job->tail,sizeof(t1));
+    memcpy(t2,back.tail,sizeof(t2));
+    write_nonce(job,t1,counter);
+    write_nonce(&back,t2,counter);
+    job_hash(job,t1,h1);
+    job_hash(&back,t2,h2);
+    ok = (memcmp(h1,h2,sizeof(h1)) == 0);
+  }
+  snprintf(what,sizeof(what),"%s: job -> text (%d characters) -> job, same fields and same hashes for 1000 counters",
+           name,(int)strlen(text));
+  check(ok,what);
+}
+
 static void test_teacher_png(void)
 {
   file_buf_t f;
@@ -328,6 +359,7 @@ static void test_teacher_png(void)
   check(memcmp(tail,job.tail,sizeof(tail)) == 0 && strcmp(hex,"45f68fdc554bebbe4543626b790ddab100000000") == 0,
         "PNG: rewriting the tEXt text recomputes exactly its CRC; hash stays 45f68fdc554bebbe4543626b790ddab100000000");
   check(job.crc_fast == 0 && odometer_agrees(&job,value - 1000u,2000),"PNG odometer + CRC = divisions + CRC (radix 256: 8 * 256 > 256 table entries, byte-by-byte CRC)");
+  check_job_text(&job,"PNG (with CRC), server + clients");
   free(f.data);
 }
 
@@ -832,6 +864,45 @@ static void test_engines(void)
 }
 
 
+//
+// 7. server + clients: the job as text
+//
+
+static void test_job_text(void)
+{
+  static const char *files[] = { "examples/example_frame_001.ppm",small_ppm,"examples/deti_4_2_37_original.pdf" };
+  static char text[NET_LINE_MAX],bad[NET_LINE_MAX];
+  file_buf_t f;
+  search_job_t job,back;
+
+  section("7. server + clients: the job as text (SVC)");
+  for(int i = 0;i < 3;i++)
+    if(prepare_file(files[i],32,&f,&job) == 0)
+    {
+      check_job_text(&job,files[i]);
+      free(f.data);
+    }
+    else
+      check(0,files[i]);
+  // a line from the network may be anything: wrong values and cut lines must be rejected, not used
+  if(prepare_file("examples/example_frame_001.ppm",32,&f,&job) != 0 || job_to_text(&job,text,sizeof(text)) != 0)
+  {
+    check(0,"job_to_text on the example PPM");
+    return;
+  }
+  free(f.data);
+  int rejected = 1;
+  snprintf(bad,sizeof(bad),"JOB 5%s",text + 5);                      // 5 tail chunks (at most 4)
+  rejected = rejected && job_from_text(bad,&back) != 0;
+  snprintf(bad,sizeof(bad),"%.*s",(int)strlen(text) - 1,text);       // last nonce digit missing
+  rejected = rejected && job_from_text(bad,&back) != 0;
+  snprintf(bad,sizeof(bad),"%s00",text);                             // one byte too many
+  rejected = rejected && job_from_text(bad,&back) != 0;
+  snprintf(bad,sizeof(bad),"%.*s",(int)(strchr(text + 4,' ') - text) + 40,text); // cut in the middle of the words
+  rejected = rejected && job_from_text(bad,&back) != 0;
+  check(rejected,"bad JOB lines are rejected (5 tail chunks, cut lines, an extra byte)");
+}
+
 int main(void)
 {
   if(access("examples/deti_4_2_37_template.pdf",R_OK) != 0)
@@ -850,6 +921,7 @@ int main(void)
   test_png_front_end();
   test_gzip_front_end();
   test_engines();
+  test_job_text();
   unlink(small_ppm);
   if(n_failed == 0)
     printf("ALL %d CHECKS PASSED\n",n_checks);

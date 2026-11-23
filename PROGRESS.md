@@ -14,7 +14,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | Part | Done | In progress | Todo | Who |
 |---|---|---|---|---|
 | Common part | ✅ 6 of 6 tasks | 0 | 0 | Rafael |
-| Group 1: CPU SIMD line | 5 of 8 (PDF, PPM, AVX/NEON, OpenMP, CPU energy) | 1 (AVX-512 untested) | 2 | Rafael + Guilherme |
+| Group 1: CPU SIMD line | 5 of 8 (PDF, PPM, AVX/NEON, OpenMP, CPU energy) | 2 (AVX-512 untested; server + clients: across machines to do) | 1 | Rafael + Guilherme |
 | Group 2: GPU line | 5 of 8 (PNG front-end, GZIP extra file type, CUDA engine, CUDA tuning, GPU energy: branch `cuda-engine`, PR into `main`) | 0 | 3 | Dinis + André |
 | Unassigned | 0 of 2 | 0 | 2 | |
 | Planning | work plan + ideas list | | | Dinis |
@@ -51,6 +51,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | 2026-11-23 | Dinis | Group 2: experiments B, D, E, J (`make cuda_variants`); B + D kept (+1.7 %, attempts/J +2.3 %), E and J dropped | `CUDA: B and D on by default ...` |
 | 2026-11-23 | Dinis | Group 2: one NK per warp (PDF was 31 % slower than generic, now +35 %); merged `png-frontend`; PNG fast kernel with the CRC in a register; any NVIDIA GPU (arch detected, fatbin + PTX); hits never lost, returned in order | `CUDA fast kernel: one NK per warp ...`, `CUDA: fast kernel for PNG (CRC), any NVIDIA GPU ...` |
 | 2026-11-23 | Dinis | Group 2: final RTX 4090 benchmark of all 4 formats + evidence of the final kernels; `main` merged into `cuda-engine` | `RTX 4090 final: ...`, `RTX 4090 evidence for the final kernels: ...` |
+| 2026-11-23 | Rafael | Group 1: server + clients (`sha1_server`, `sha1_client`, `aad_net.h`); 32-bit hit with 2 clients on the M5 | `Add server + clients: ranges over TCP, job as text, lost ranges searched again` |
 | 2026-11-24 | André | Group 2 (Dinis's suggestion): PNG and GZIP digits at the LATEST position that fits 1 tail chunk (byte 27 / 32 instead of 0), so the CUDA fast kernels precompute ~8 more SHA1 rounds; RTX 5060 Laptop: PNG +4..5 %, GZIP +6 % | `Put PNG and GZIP digits as late as possible in their chunk` (branch `late-digits`) |
 | 2026-11-24 | Guilherme | Final 32-bit hit files for all 4 formats in `examples/` (omp, i7-12700H), checked against the assignment PDF; PDF hit is our own (no longer the teacher's); 24-bit test PPM replaced | `Add 32-bit hits for PDF, PNG, PPM and GZIP (omp engine)` |
 | 2026-11-24 | Guilherme | Group 1: CPU benchmark with RAPL energy, 5 engines x 4 formats + OpenMP scaling (i7-12700H, throughput-performance); OpenMP and CPU energy done | `Add i7-12700H CPU benchmark with energy` |
@@ -301,7 +302,7 @@ make bench LABEL=thinkpad              # 3 x 60 s scalar benchmark -> results.cs
 | SIMD engine AVX / NEON | mandatory | ✅ AVX · ✅ NEON (run and tested on an Apple M5, 2026-11-22) | Guilherme | `aad_engine_simd.h`; avx 1.47x scalar on PPM (i7-12700H, 3 x 10 s, 2026-11-24); neon 1.77x scalar (Apple M5, 5 s runs) |
 | SIMD engine AVX2 / AVX-512 | optional | 🔄 AVX2 ✅ · AVX-512 needs a machine with it (i7-12700H has no `avx512f`) | Guilherme | same macro; avx2 2.51x scalar on PPM (3 x 10 s) |
 | OpenMP | recommended | ✅ engine, scaling curve with energy (2026-11-24) | Guilherme | `aad_engine_openmp.h`; 20 threads = 5.4x one thread, 14.6x scalar, 8.5x scalar attempts/J |
-| Server + clients | recommended | ⬜ | | |
+| Server + clients | recommended | 🔄 works with 2 clients on one machine; test across machines (M5 + ThinkPad) to do | Rafael | `sha1_server.c`, `sha1_client.c`, `aad_net.h`; 2 clients = 96 % of their summed speed |
 | Other framework | optional | ⬜ | | |
 | Energy: CPU | recommended | ✅ | Rafael + Guilherme | RAPL: scalar on ThinkPad; all 5 CPU engines x 4 formats on the i7-12700H (2026-11-24) |
 
@@ -397,6 +398,51 @@ Reading: 1 thread = the plain avx2 engine (no OpenMP overhead); best = 2.6e8/s =
 (≈ 17 s per 32-bit hit). Far from 20x: the laptop lowers its clock as more cores are busy (power limit), E-cores are slower,
 and the 2nd thread of a P-core shares its SIMD units. To do: `make scaling` with RAPL readable (watts, attempts/J per thread count),
 on AC power, with the power profile recorded.
+
+### Group 1: server + clients (2026-11-23)
+
+**What:** `sha1_server FILE` on one machine hands out counter ranges; any number of `sha1_client -e ENGINE HOST` on any
+machines search them with any engine of `aad_engines.h` and report back. The first hit is checked and saved by the server.
+
+**How:**
+- `aad_net.h`: TCP helpers (`net_listen`, `net_connect`, `net_send`, line buffering with `net_fill`/`net_take_line`) and
+  `job_to_text()` / `job_from_text()`. Protocol, one text line per message:
+  `HELLO ENGINE LABEL MACHINE` → `JOB ...` → `RANGE FIRST COUNT` → `DONE FIRST COUNT SECONDS N HITS...` → ... → `STOP`.
+- Job as text: counts, midstate, the tail words actually used and the nonce bases (245..444 characters for our files);
+  `tail_file_offset/size` are not sent (only `apply_counter()` on the server needs them). The client checks every value
+  with the same limits as `job_set_nonce()` / `job_enable_crc()`.
+- `sha1_server.c`: one thread with `poll()`; ranges sized to ~`-t` seconds (default 10) from each client's speed, first range
+  2^24 to measure it; a range goes to a redo list when its client disconnects or takes 5x the expected time, and the redo list
+  is handed out first (cut to the receiving client's size); every reported hit is checked with a full SHA1 before saving;
+  progress every 10 s; Ctrl-C stops the clients and still prints/writes the measurements; prints its IPv4 addresses for the clients.
+- `sha1_client.c`: calls the engine in batches of its usual size, stops a range at the first batch with a hit.
+- CSV (`-c`): same columns as `sha1_search -B`; one line per client (seconds = time searching) and one total line
+  (engine `net`, seconds = wall time).
+- makefile: `sha1_server`, `sha1_client` in `make` / `make clean`, `aad_net.h` in `SEARCH_HEADERS`; both in `.gitignore`.
+
+**Decisions:**
+- SVA: plain TCP sockets, no libraries. SVB: one line of text per message (readable, `nc`-testable, no byte-order issues).
+- SVC: the client receives the prepared job as text (needs no file and no front-end code; PNG with CRC works too).
+- SVD: ranges sized from each client's measured speed (~10 s). SVE: lost ranges are searched again (disconnect or 5x timeout).
+- SVF: stop at the first hit, checked by the server with a full SHA1. SVG: one thread, `poll()`. SVH: per-client + total CSV lines.
+
+**Test:**
+- `make test` → `ALL 45 CHECKS PASSED`; new section 7: job → text → job for the 2 PPMs, the PDF and the PNG (with CRC): same
+  fields and the same hashes for 1000 counters; bad lines rejected. This test found a bug (a line cut in the nonce digits was
+  read past its end with `sscanf("%2x")`), fixed by checking 2 hex digits per byte.
+- 24 bits, 2 clients (neon + scalar): hit 5302264 (same as `sha1_search`), `shasum` OK, both clients stop.
+- Lost client: a neon client killed with `kill -9` mid-range; its range (109448707 + 96806280) was given to the next client first,
+  in 2 pieces of its size, then new counters from 206254987. Ctrl-C on the server: clients stop, report printed.
+- 32 bits, 2 clients on the M5 (neon + scalar): counter 1150101451 in 24.2 s, `shasum` = `c8577147...00000000` (same hit as
+  scalar/neon alone); total 2.86e9 attempts/min = 96 % of the clients' sum (1.12e9 + 1.87e9).
+- Known behaviour: a client finishes its current range (≤ ~10 s) before it reads STOP.
+
+**To do:** run across machines (server on one, clients on the M5 + ThinkPad + Guilherme's PC); the machine name is
+`unknown CPU` on macOS (no `/proc/cpuinfo`), so the CSV shows the client's label to tell machines apart.
+
+**M5 speed note:** the same programs ran 2.2–2.6x faster during these tests (scalar 1.13e9, neon 1.93e9 attempts/min,
+`-B 3 -r 3`, on battery, Low Power Mode off) than in the 2026-11-22 runs and the PPM run of this morning (power state not
+recorded then). The neon/scalar ratio is the same (1.7x). M5 numbers need report runs with the power state recorded.
 
 ### Group 1: PPM front-end (finished, 2026-11-23)
 
@@ -648,6 +694,8 @@ Search runs:
 
 | 2026-11-23 | Apple M5 (10 cores) | neon | `example_frame_001.ppm` (1 tail chunk) | 32 | 1,150,101,452 | 79.6 s | 8.7e8 | hit, counter 1150101451, SHA1 `c8577147ed9038976bfa23b9fba717f600000000` (= scalar's) |
 
+| 2026-11-23 | Apple M5, server + 2 clients (neon + scalar) | net | `example_frame_001.ppm` (1 tail chunk) | 32 | 1,153,241,862 | 24.2 s | 2.9e9 | hit, counter 1150101451 (found by the neon client), SHA1 `c8577147ed9038976bfa23b9fba717f600000000` |
+
 Reproduce instantly: `./sha1_search -s 1150101451 examples/example_frame_001.ppm`.
 Expected time per 32-bit hit at this speed: 2^32 / (7.2e8 / 60) ≈ 6 minutes (this run was lucky).
 
@@ -666,6 +714,8 @@ Benchmarks (`sha1_search -B`, median of the runs):
 | 2026-11-23 | rtx4090-final | i9-10940X + NVIDIA GeForce RTX 4090 | cuda | `deti_4_2_37_original.pdf` (1) | 3 x 60 s | 2.44e12 | 4.07e10 | GPU 398 W, 1.02e8 attempts/J |
 | 2026-11-23 | rtx4090-final | i9-10940X + NVIDIA GeForce RTX 4090 | cuda | `example_frame_001_original.png` (1) | 3 x 60 s | 2.21e12 | 3.68e10 | GPU 397 W, 9.27e7 attempts/J |
 | 2026-11-23 | rtx4090-final | i9-10940X + NVIDIA GeForce RTX 4090 | cuda | `example_frame_001.ppm.gz` (1) | 3 x 60 s | 2.35e12 | 3.92e10 | GPU 395 W, 9.94e7 attempts/J |
+| 2026-11-23 | m5 | Apple M5 (10 cores), on battery, Low Power Mode off | scalar | `example_frame_001.ppm` (1) | 3 x 3 s | 1.13e9 | 1.88e7 | NA (no RAPL) |
+| 2026-11-23 | m5 | Apple M5 (10 cores), on battery, Low Power Mode off | neon | `example_frame_001.ppm` (1) | 3 x 3 s | 1.93e9 | 3.21e7 | NA (no RAPL) |
 | 2026-11-24 | rtx5060-before | Intel Core Ultra 7 255H + NVIDIA GeForce RTX 5060 Laptop GPU | cuda | `example_frame_001_original.png` (1), digits at byte 0 | 2 x (3 x 10 s) | 4.48e11 | 7.46e9 | NA |
 | 2026-11-24 | rtx5060-after | Intel Core Ultra 7 255H + NVIDIA GeForce RTX 5060 Laptop GPU | cuda | `example_frame_001_original.png` (1), digits at byte 27 | 2 x (3 x 10 s) | 4.67e11 | 7.78e9 | NA (+4.3 %) |
 | 2026-11-24 | rtx5060-before | Intel Core Ultra 7 255H + NVIDIA GeForce RTX 5060 Laptop GPU | cuda | `example_frame_001.ppm.gz` (1), digits at byte 0 | 2 x (3 x 10 s) | 4.71e11 | 7.86e9 | NA |

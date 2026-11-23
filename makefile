@@ -83,7 +83,7 @@ endif
 SEARCH_LIBS    = -lm $(SEARCH_LDLIBS)
 SEARCH_HEADERS = aad_data_types.h aad_sha1.h aad_sha1_cpu.h aad_png_crc.h aad_search.h aad_file_core.h \
                  aad_formats.h aad_engines.h aad_engine_scalar.h aad_engine_simd.h aad_engine_openmp.h \
-                 aad_bench.h aad_ppm.h makefile
+                 aad_bench.h aad_ppm.h aad_net.h makefile
 
 # CUDA engine in sha1_search / search_tests: make CUDA=1 ...  (or export CUDA=1 on the GPU machine)
 # after switching CUDA on or off, run make clean first (the programs are not rebuilt automatically)
@@ -102,12 +102,19 @@ THREADS    = 1 2 4 6 8 10 12 14 16 18 20
 
 .PHONY:	all test bench scaling clean cuda_resources cuda_blocks cuda_variants
 
-all:	sha1_search search_tests sha1_file
+all:	sha1_search search_tests sha1_file sha1_server sha1_client
 
 sha1_search:	sha1_search.c $(SEARCH_HEADERS)
 	cc $(SEARCH_CFLAGS) $< -o $@ $(SEARCH_LIBS)
 
 search_tests:	search_tests.c $(SEARCH_HEADERS)
+	cc $(SEARCH_CFLAGS) $< -o $@ $(SEARCH_LIBS)
+
+# server + clients (Group 1): ./sha1_server FILE on one machine, ./sha1_client -e ENGINE HOST on any number of others
+sha1_server:	sha1_server.c $(SEARCH_HEADERS)
+	cc $(SEARCH_CFLAGS) $< -o $@ $(SEARCH_LIBS)
+
+sha1_client:	sha1_client.c $(SEARCH_HEADERS)
 	cc $(SEARCH_CFLAGS) $< -o $@ $(SEARCH_LIBS)
 
 sha1_file:	sha1_file.c aad_data_types.h aad_sha1.h aad_sha1_cpu.h aad_file_core.h makefile
@@ -194,7 +201,7 @@ clean:
 	rm -f sha1_cuda_test sha1_cuda_kernel.cubin
 	rm -f parse_png
 	rm -f a.out
-	rm -f sha1_search search_tests sha1_file test_midstate test_nonce
+	rm -f sha1_search search_tests sha1_file test_midstate test_nonce sha1_server sha1_client
 	rm -f cuda_step1 cuda_step2 cuda_tune search_cuda_kernel.cubin
 
 
