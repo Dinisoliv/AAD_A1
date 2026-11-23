@@ -1,0 +1,82 @@
+benchmark: engine cuda, examples/example_frame_001.ppm (1 tail chunk), 1 x 5 s after 1 s warm-up
+==PROF== Connected to process 39030 (/home/dinisaoliveira/Desktop/AAD_A1/sha1_search)
+==PROF== Profiling "search_cuda_fast_kernel": 0%....50%....100% - 10 passes
+initialize_cuda: CUDA code running on a NVIDIA GeForce RTX 4090 (device 0, CUDA 13.1.0)
+  run 1: 2.602e+12 attempts/min, CPU 1.2 W, 3.703e+10 attempts/J, GPU 443.1 W, 9.788e+07 attempts/J, CPU+GPU 9.763e+07 attempts/J
+machine:        Intel(R) Core(TM) i9-10940X CPU @ 3.30GHz (28 cores) + NVIDIA GeForce RTX 4090, label ncu
+attempts/min:   2.602e+12  (median of 1)
+attempts/s:     4.337e+10
+expected time:  0.1 s per hit with 32 zero bits
+energy:         1.2 W, 3.703e+10 attempts/J  (whole CPU package, not only this program)
+GPU energy:     443.1 W, 9.788e+07 attempts/J  (whole GPU board, NVML)
+CPU+GPU energy: 444.3 W, 9.763e+07 attempts/J
+==PROF== Disconnected from process 39030
+[39030] sha1_search@127.0.0.1
+  search_cuda_fast_kernel (16384, 1, 1)x(128, 1, 1), Context 1, Stream 13, Device 0, CC 8.9
+    Section: Command line profiler metrics
+    ------------------------------ ----------- ------------
+    Metric Name                    Metric Unit Metric Value
+    ------------------------------ ----------- ------------
+    smsp__inst_executed.sum               inst  18701352960
+    smsp__thread_inst_executed.sum        inst 598443294720
+    ------------------------------ ----------- ------------
+
+    Section: GPU Speed Of Light Throughput
+    ----------------------- ----------- ------------
+    Metric Name             Metric Unit Metric Value
+    ----------------------- ----------- ------------
+    DRAM Frequency                  Ghz        10.24
+    SM Frequency                    Ghz         2.22
+    Elapsed Cycles                cycle     63684703
+    Memory Throughput                 %         0.00
+    DRAM Throughput                   %         0.00
+    Duration                         ms        28.64
+    L1/TEX Cache Throughput           %         0.00
+    L2 Cache Throughput               %         0.00
+    SM Active Cycles              cycle  63251978.94
+    Compute (SM) Throughput           %        95.95
+    ----------------------- ----------- ------------
+
+    INF   This workload is utilizing greater than 80.0% of the available compute or memory performance of this device.  
+          To further improve performance, work will likely need to be shifted from the most utilized to another unit.   
+          Start by analyzing workloads in the Compute Workload Analysis section.                                        
+
+    Section: Compute Workload Analysis
+    -------------------- ----------- ------------
+    Metric Name          Metric Unit Metric Value
+    -------------------- ----------- ------------
+    Executed Ipc Active   inst/cycle         2.31
+    Executed Ipc Elapsed  inst/cycle         2.30
+    Issue Slots Busy               %        57.93
+    Issued Ipc Active     inst/cycle         2.33
+    SM Busy                        %        95.95
+    -------------------- ----------- ------------
+
+    OPT   ALU is the highest-utilized pipeline (95.9%) based on elapsed cycles in the workload, taking into account the 
+          rates of its different instructions. It executes integer and logic operations. The pipeline is over-utilized  
+          and likely a performance bottleneck. Based on the number of executed instructions, the highest utilized       
+          pipeline (95.9%) is ALU. It executes integer and logic operations. Comparing the two, the overall pipeline    
+          utilization appears to be caused by frequent, low-latency instructions. See the Profiling Guide               
+          (https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html#metrics-decoder) or hover over the          
+          pipeline name to understand the workloads handled by each pipeline. The Instruction Statistics section shows  
+          the mix of executed instructions for this workload.                                                           
+
+    Section: Occupancy
+    ------------------------------- ----------- ------------
+    Metric Name                     Metric Unit Metric Value
+    ------------------------------- ----------- ------------
+    Block Limit SM                        block           24
+    Block Limit Registers                 block            6
+    Block Limit Shared Mem                block           32
+    Block Limit Warps                     block           12
+    Theoretical Active Warps per SM        warp           24
+    Theoretical Occupancy                     %           50
+    Achieved Occupancy                        %        49.04
+    Achieved Active Warps Per SM           warp        23.54
+    ------------------------------- ----------- ------------
+
+    OPT   Est. Local Speedup: 50%                                                                                       
+          The 6.00 theoretical warps per scheduler this kernel can issue according to its occupancy are below the       
+          hardware maximum of 12. This kernel's theoretical occupancy (50.0%) is limited by the number of required      
+          registers.                                                                                                    
+

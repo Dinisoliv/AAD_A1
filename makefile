@@ -35,7 +35,22 @@ OPENCL_DIR = $(CUDA_DIR)
 #   NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition --- sm_120
 #
 
-CUDA_ARCH = sm_75
+#   RTX 4090 -------------------------------------------------- sm_89
+#   RTX 5090 -------------------------------------------------- sm_120 (needs CUDA >= 12.8)
+#
+# default: the architecture of the first GPU of this machine (nvidia-smi), sm_75 if there is none (e.g. building on a
+# laptop); override per machine without editing: make CUDA_ARCH=sm_89 ...  or  export CUDA_ARCH=sm_89
+# (recursive variables, so nvidia-smi only runs when a CUDA rule needs the value)
+CUDA_ARCH_DETECTED = $(shell nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -n 1 | tr -d ' .')
+CUDA_ARCH ?= $(if $(CUDA_ARCH_DETECTED),sm_$(CUDA_ARCH_DETECTED),sm_75)
+
+# the search kernel file holds machine code (SASS) for every architecture in CUDA_ARCHS plus PTX for the first one,
+# which the driver compiles at load time for any newer GPU (so one file runs on e.g. sm_89 and sm_120); default: only
+# CUDA_ARCH.  For several GPU models from one build:  make CUDA_ARCHS="sm_86 sm_89 sm_120" ...
+CUDA_ARCHS ?= $(CUDA_ARCH)
+CUDA_FIRST_ARCH = $(subst sm_,,$(firstword $(CUDA_ARCHS)))
+NVCC_GENCODE = $(foreach a,$(subst sm_,,$(CUDA_ARCHS)),-gencode arch=compute_$(a),code=sm_$(a)) \
+               -gencode arch=compute_$(CUDA_FIRST_ARCH),code=compute_$(CUDA_FIRST_ARCH)
 
 
 #
@@ -70,12 +85,22 @@ SEARCH_HEADERS = aad_data_types.h aad_sha1.h aad_sha1_cpu.h aad_png_crc.h aad_se
                  aad_formats.h aad_engines.h aad_engine_scalar.h aad_engine_simd.h aad_engine_openmp.h \
                  aad_bench.h aad_ppm.h makefile
 
+# CUDA engine in sha1_search / search_tests: make CUDA=1 ...  (or export CUDA=1 on the GPU machine)
+# after switching CUDA on or off, run make clean first (the programs are not rebuilt automatically)
+# per GPU (cuda_tune finds the values): make CUDA=1 CUDA_PER_THREAD=1024 CUDA_BATCH=33554432 ...
+CUDA_PARAMS = $(if $(CUDA_PER_THREAD),-DCUDA_PER_THREAD=$(CUDA_PER_THREAD)u) $(if $(CUDA_BATCH),-DCUDA_BATCH=$(CUDA_BATCH)ull)
+ifdef CUDA
+SEARCH_CFLAGS  += -DAAD_CUDA -I$(CUDA_DIR)/include $(CUDA_VFLAGS) $(CUDA_PARAMS)
+SEARCH_LIBS    += -lcuda
+SEARCH_HEADERS += aad_engine_cuda.h aad_cuda_utilities.h search_cuda_kernel.cubin
+endif
+
 LABEL      = $(shell hostname)
 ENGINE     = scalar
 BENCH_FILE = examples/example_frame_001.ppm
 THREADS    = 1 2 4 6 8 10 12 14 16 18 20
 
-.PHONY:	all test bench scaling clean
+.PHONY:	all test bench scaling clean cuda_resources cuda_blocks cuda_variants
 
 all:	sha1_search search_tests sha1_file
 
@@ -101,6 +126,66 @@ scaling:	sha1_search
 
 
 #
+# CUDA engine (group 2), built on the GPU machine:  make cuda_step1 && ./cuda_step1
+#
+
+search_cuda_kernel.cubin:	aad_search_cuda_kernel.cu aad_search.h aad_sha1.h aad_data_types.h makefile
+	nvcc $(NVCC_GENCODE) $(NVCC_TUNE_FLAGS) --compiler-options -O2,-Wall,-Wextra -I$(CUDA_DIR)/include --fatbin $< -o $@
+
+cuda_step1:	cuda_step1.c search_cuda_kernel.cubin $(SEARCH_HEADERS) aad_cuda_utilities.h
+	cc $(SEARCH_CFLAGS) -I$(CUDA_DIR)/include $< -o $@ -lcuda $(SEARCH_LIBS)
+
+cuda_step2:	cuda_step2.c search_cuda_kernel.cubin $(SEARCH_HEADERS) aad_cuda_utilities.h
+	cc $(SEARCH_CFLAGS) -I$(CUDA_DIR)/include $< -o $@ -lcuda $(SEARCH_LIBS)
+
+# step 4, tuning: make cuda_tune && ./cuda_tune [FILE] [SECONDS] [CSV|-] [quick]
+cuda_tune:	cuda_tune.c search_cuda_kernel.cubin $(SEARCH_HEADERS) aad_engine_cuda.h aad_cuda_utilities.h
+	cc $(SEARCH_CFLAGS) $(CUDA_TUNE_FLAGS) -I$(CUDA_DIR)/include $< -o $@ -lcuda $(SEARCH_LIBS)
+
+# step 6, block size x register limit: rebuilds the kernel and cuda_tune for every pair, one line each
+#   CUDA_BLOCK=N  threads per block (RECOMENDED_CUDA_BLOCK_SIZE, the kernel AND the host must agree)
+#   CUDA_REGS=R   at most R registers per thread (nvcc -maxrregcount; 0 = no limit): fewer registers = more blocks
+#                 per SM, but values that do not fit go to (slow) local memory
+#   only for this sweep: at the end the files are removed, so the next make rebuilds the normal kernel
+CUDA_BLOCKS     = 64 128 256 512 1024
+CUDA_REGS_LIST  = 0 96 80 64
+CUDA_TUNE_FLAGS = $(if $(CUDA_BLOCK),-DRECOMENDED_CUDA_BLOCK_SIZE=$(CUDA_BLOCK))
+NVCC_TUNE_FLAGS = $(if $(CUDA_BLOCK),-DRECOMENDED_CUDA_BLOCK_SIZE=$(CUDA_BLOCK)) $(if $(filter-out 0,$(CUDA_REGS)),-maxrregcount=$(CUDA_REGS)) $(CUDA_VFLAGS)
+
+cuda_blocks:
+	for b in $(CUDA_BLOCKS); do for r in $(CUDA_REGS_LIST); do \
+	  rm -f search_cuda_kernel.cubin cuda_tune; \
+	  $(MAKE) -s cuda_tune CUDA_BLOCK=$$b CUDA_REGS=$$r > /dev/null || exit 1; \
+	  printf "max registers %-3s " $$r; ./cuda_tune $(BENCH_FILE) 3 - quick | grep -v initialize_cuda || exit 1; \
+	done; done; rm -f search_cuda_kernel.cubin cuda_tune
+
+# step 7, experiments: make cuda_variants [VARIANT_SECONDS=10]
+#   rebuilds the kernel, search_tests and cuda_tune for every variant of B and D (CUDA_VFLAGS, see
+#   aad_search_cuda_kernel.cu; BD = both, the default),
+#   checks it (search_tests: same hits as scalar) and prints one cuda_tune quick line;
+#   base is measured first and last, so the difference between the two shows the drift (GPU getting warmer)
+#   only for this experiment: at the end the files are removed, so the next make rebuilds the normal programs
+CUDA_VARIANTS   = base B D BD base
+VARIANT_SECONDS = 10
+
+cuda_variants:
+	for v in $(CUDA_VARIANTS); do \
+	  case $$v in \
+	    base) f="-DCUDA_OPT_B=0 -DCUDA_OPT_D=0" ;; B) f="-DCUDA_OPT_D=0" ;; D) f="-DCUDA_OPT_B=0" ;; BD) f="" ;; \
+	    *) echo "unknown variant $$v"; exit 1 ;; \
+	  esac; \
+	  rm -f search_cuda_kernel.cubin cuda_tune search_tests; \
+	  $(MAKE) -s search_tests cuda_tune CUDA_VFLAGS="$$f" > /dev/null || exit 1; \
+	  ./search_tests > /dev/null 2>&1 && t=ok || t=FAILED; \
+	  printf "%-5s tests %-6s " $$v $$t; ./cuda_tune $(BENCH_FILE) $(VARIANT_SECONDS) - quick | grep -v initialize_cuda || exit 1; \
+	done; rm -f search_cuda_kernel.cubin cuda_tune search_tests
+
+# registers / local memory (spills) used by the kernels: make cuda_resources
+cuda_resources:	aad_search_cuda_kernel.cu
+	nvcc -arch=$(CUDA_ARCH) --resource-usage -I$(CUDA_DIR)/include --cubin $< -o /dev/null
+
+
+#
 # clean up
 #
 
@@ -110,6 +195,7 @@ clean:
 	rm -f parse_png
 	rm -f a.out
 	rm -f sha1_search search_tests sha1_file test_midstate test_nonce
+	rm -f cuda_step1 cuda_step2 cuda_tune search_cuda_kernel.cubin
 
 
 #
@@ -120,7 +206,7 @@ sha1_cpu_tests:	aad_sha1_cpu_tests.c aad_sha1.h aad_data_types.h aad_utilities.h
 	cc -march=native -Wall -Wextra -Wshadow -Werror -O3 $< -o $@
 
 sha1_cuda_test:	aad_sha1_cuda_test.c sha1_cuda_kernel.cubin aad_sha1.h aad_data_types.h aad_utilities.h aad_cuda_utilities.h makefile
-	cc -march=native -Wall -Wextra -Wshadow -Werror -O3 $< -o $@ -lcuda
+	cc -march=native -Wall -Wextra -Wshadow -Werror -O3 -I$(CUDA_DIR)/include $< -o $@ -lcuda
 
 
 #

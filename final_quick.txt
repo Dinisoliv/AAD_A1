@@ -1,0 +1,4 @@
+examples/example_frame_001.ppm             block  128  fast     kernel:  80 registers,    0 bytes local,  6 blocks/SM =  768 threads/SM  |  generic 1.888e+12  fast 2.569e+12 attempts/min (+36.1%)
+examples/deti_4_2_37_original.pdf          block  128  fast     kernel:  80 registers,    0 bytes local,  6 blocks/SM =  768 threads/SM  |  generic 1.842e+12  fast 2.492e+12 attempts/min (+35.3%)
+examples/example_frame_001_original.png    block  128  fast_crc kernel:  87 registers,    0 bytes local,  3 blocks/SM =  384 threads/SM  |  generic 1.725e+12  fast_crc 2.229e+12 attempts/min (+29.3%)
+examples/example_frame_001.ppm.gz          block  128  fast     kernel:  80 registers,    0 bytes local,  6 blocks/SM =  768 threads/SM  |  generic 1.828e+12  fast 2.386e+12 attempts/min (+30.5%)

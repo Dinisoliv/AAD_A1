@@ -15,7 +15,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 |---|---|---|---|---|
 | Common part | ✅ 6 of 6 tasks | 0 | 0 | Rafael |
 | Group 1: CPU SIMD line | 3 of 8 | 3 | 2 | Rafael + Guilherme |
-| Group 2: GPU line | 0 of 8 | 3 (CUDA engine, tuning, GPU energy: on branch `cuda-engine`, not merged) | 5 | Dinis |
+| Group 2: GPU line | 5 of 8 (PNG front-end, GZIP extra file type, CUDA engine, CUDA tuning, GPU energy: branch `cuda-engine`, PR into `main`) | 0 | 3 | Dinis + André |
 | Unassigned | 0 of 2 | 0 | 2 | |
 | Planning | work plan + ideas list | | | Dinis |
 
@@ -44,7 +44,13 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | 2026-11-22 | Dinis | Group 2: `cuda_tune` sweep, NVML GPU energy in the benchmark, RTX 4090 defaults, fast 1-chunk kernel (step 5) | 3 commits, branch `cuda-engine` |
 | 2026-11-22 | Rafael | Status check: NEON engine run and tested on an Apple M5; `make` fails on macOS (`-fopenmp`) | (no commit) |
 | 2026-11-22 | Rafael | macOS build in the makefile (Homebrew libomp if installed, else no OpenMP); Linux unchanged | `Add macOS build to makefile and update progress log` |
+| 2026-11-23 | André | Group 2: PNG front-end (`counter` tEXt chunk before IEND, CRC per attempt, 1 tail chunk); CRC prefix up to the nonce precomputed; per-digit CRC tables + incremental CRC in `next_nonce` (+32..51 %); real 32-bit hit | `Add PNG front-end: counter tEXt chunk before IEND` (branch `png-frontend`) |
+| 2026-11-23 | André | Group 2: extra file type = GZIP (empty extra member, nonce in its header comment, no CRC, 1 tail chunk); real 32-bit hit | `Add GZIP front-end: empty extra member with the nonce in its comment` (branch `png-frontend`) |
 | 2026-11-23 | Rafael | Group 1: PPM front-end finished (teacher's header rule, output checked with `aad_ppm.h`, 32-bit neon hit) | `Finish PPM front-end: teacher's header rule and output read by aad_ppm.h` |
+| 2026-11-23 | Dinis | Group 2: RTX 4090 runs (versions v1..v4, power-limit sweep, dmon, ncu, SASS); fast kernel C: changing digits as a 128-bit register counter (+21 %) | `CUDA fast kernel (C): ...`, results commits (branch `cuda-engine`) |
+| 2026-11-23 | Dinis | Group 2: experiments B, D, E, J (`make cuda_variants`); B + D kept (+1.7 %, attempts/J +2.3 %), E and J dropped | `CUDA: B and D on by default ...` |
+| 2026-11-23 | Dinis | Group 2: one NK per warp (PDF was 31 % slower than generic, now +35 %); merged `png-frontend`; PNG fast kernel with the CRC in a register; any NVIDIA GPU (arch detected, fatbin + PTX); hits never lost, returned in order | `CUDA fast kernel: one NK per warp ...`, `CUDA: fast kernel for PNG (CRC), any NVIDIA GPU ...` |
+| 2026-11-23 | Dinis | Group 2: final RTX 4090 benchmark of all 4 formats + evidence of the final kernels; `main` merged into `cuda-engine` | `RTX 4090 final: ...`, `RTX 4090 evidence for the final kernels: ...` |
 
 ---
 
@@ -53,7 +59,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | Task (`WORK_PLAN.md`) | Status | Step | Files |
 |---|---|---|---|
 | File I/O core | ✅ read file, SHA1 + padding, midstate + tail, `apply_counter`, `save_file` | 2, 3, 4, 5 | `aad_file_core.h`, `sha1_file.c` |
-| Engine interface + `write_nonce` | ✅ (to confirm with Dinis: GPU uses it) | 4 | `aad_search.h` |
+| Engine interface + `write_nonce` | ✅ (the CUDA engine uses it unchanged: `write_nonce` once per GPU thread) | 4 | `aad_search.h` |
 | Scalar engine | ✅ | 5 | `aad_engine_scalar.h`, `aad_engines.h`, `aad_formats.h`, `sha1_search.c` |
 | Correctness tests | ✅ `search_tests` (27 checks, ~0.5 s); every engine in `aad_engines.h` is compared with scalar automatically | 6 | `search_tests.c` |
 | Benchmark harness | ✅ `sha1_search -B` (energy tested on the ThinkPad: RAPL works) | 7 | `aad_bench.h`, `sha1_search.c` |
@@ -439,37 +445,110 @@ The benchmark prints `unknown CPU` (no `/proc/cpuinfo` on macOS) and energy `NA`
 
 | Task | Type | Status | Who | Notes |
 |---|---|---|---|---|
-| PNG front-end | mandatory | ⬜ | | CRC already supported by the job: use `job_enable_crc()` |
-| Extra file type front-end | mandatory | ⬜ | | type TBD |
-| CUDA engine | mandatory | 🔄 written on branch `cuda-engine` (not merged into `main`) | Dinis | uses `search_job_t`; helpers are `__host__ __device__`; needs a `__constant__` CRC table for PNG · `aad_engine_cuda.h`, `aad_search_cuda_kernel.cu`; registered as `cuda` with `make CUDA=1` |
-| CUDA tuning | recommended | 🔄 on branch `cuda-engine`: `cuda_tune` sweep, defaults for RTX 4090, fast 1-chunk kernel | Dinis | best config: 512 counters/thread, batch 2^30; attempts/min not yet recorded here |
+| PNG front-end | mandatory | ✅ `prepare_png` (branch `png-frontend`) | Group 2 | `counter` tEXt chunk before IEND, 12 decimal digits + leading-'0' filler for 1 tail chunk (PNA), existing chunk reused (PNB); `job_enable_crc()` now precomputes the CRC up to the first nonce byte; J2: CRC linear, so CRC = const ^ one table entry per digit (`crc_digit[]` in the job, built once); J3: `next_nonce` XORs out the old / in the new entry of the changed digits only (usually 2 lookups). PNG speed before → after (Ultra 7 255H, 3 x 5 s): scalar 4.36e8 → 5.76e8, avx2 9.14e8 → 1.38e9, omp 1.03e10 → 1.45e10 attempts/min (PPM without CRC: 6.34e8, 1.58e9, 1.64e10); tests 5c (reproduces the teacher's final PNG byte by byte, tables = byte-by-byte CRC) |
+| Extra file type front-end | mandatory | ✅ GZIP, `prepare_gzip` (branch `png-frontend`) | André | `.gz`/`.tgz`: an EMPTY member appended (RFC 1952 allows several), its header comment = 12 decimal digits; `zcat` output unchanged and no CRC to update (CRC of no data = 0); leading-'0' filler for 1 tail chunk (GZA); our member reused if already there (GZB); MTIME 0, OS 255, empty deflate `03 00`; only magic bytes checked, tests 5d run `gzip -t` + `zcat`/`cmp` (GZC); note: `gzip -l` reads only the last member, so it shows CRC 0 and size 0 |
+| CUDA engine | mandatory | ✅ all 4 formats on fast kernels (RTX 4090: PPM 2.50e12, PDF 2.44e12, PNG 2.21e12, GZIP 2.35e12 attempts/min) | Dinis | `aad_engine_cuda.h`, `aad_search_cuda_kernel.cu`; registered as `cuda` with `make CUDA=1`; same hits as scalar in `search_tests`; details below |
+| CUDA tuning | recommended | ✅ `cuda_tune`, `make cuda_blocks`, `make cuda_variants`; v1 → final +40 % on the PPM | Dinis | 512 counters/thread, batch 2^30, 128 threads/block; ncu: integer ALU 96 % busy, 557 instructions per attempt (PPM) |
 | MPI | recommended | ⬜ | | |
 | WebAssembly ± SIMD | recommended / optional | ⬜ | | |
 | SHA hardware instructions | optional | ⬜ | | |
-| Energy: GPU | recommended | 🔄 NVML in `aad_bench.h` on branch `cuda-engine` | Dinis | GPU watts via NVML (`dlopen`, `NA` without NVIDIA); CPU+GPU attempts/J; 3 new CSV columns |
+| Energy: GPU | recommended | ✅ NVML in `aad_bench.h`; power-limit sweep 450 → 200 W | Dinis | GPU watts via NVML (`dlopen`, `NA` without NVIDIA); CPU+GPU attempts/J; 3 new CSV columns; RTX 4090 ≈ 1.0e8 attempts/J |
 
-### Group 2: CUDA engine (branch `cuda-engine`, Dinis, not merged yet)
+### Group 2: CUDA engine (Dinis, 2026-11-21..23)
 
-Summary from the branch's commits (8 commits, 2026-11-21..22); not built or run in this check (no NVIDIA GPU here).
+**What:** the mandatory CUDA engine (`-e cuda`), tuned on an RTX 4090 (sm_89, CUDA 13.1, i9-10940X host), with fast kernels
+for every file type we have (PPM, PDF, PNG, GZIP) and GPU energy in the benchmark.
 
-- **Step 0:** teacher's `sha1_cuda_test` builds with CUDA 13 (`cuCtxCreate` extra argument, guarded by `CUDA_VERSION`);
-  `CUDA_ARCH ?= sm_75` can be overridden per machine (e.g. `sm_89` for the RTX 4090).
-- **Step 1 (`cuda_step1`):** one attempt per thread; the job lives in `__constant__` memory (`c_job`, copied with
-  `cuModuleGetGlobal`); GPU hashes of 2^16 counters = `job_hash()` on the CPU.
+**How (in the order it was built):**
+- **Step 0:** teacher's `sha1_cuda_test` builds with CUDA 13 (`cuCtxCreate` extra argument, guarded by `CUDA_VERSION`).
+- **Step 1 (`cuda_step1`):** one attempt per thread; the job in `__constant__` memory (`c_job`, `cuModuleGetGlobal`);
+  GPU hashes of 2^16 counters = `job_hash()` on the CPU.
 - **Step 2 (`cuda_step2`):** each thread searches `per_thread` consecutive counters (`write_nonce` once, then the odometer);
-  hits via `atomicAdd` into the storage area; hits = scalar at 16 bits; speed run on 2^34 counters at 32 bits with every hit
-  checked by a full SHA1. Fix: the teacher's `cuda_data_t` allows only 4 kernel arguments, so the hit limit is
-  `CUDA_MAX_HITS` (256) in `aad_search.h`.
-- **Step 3 (`search_cuda`, `aad_engine_cuda.h`):** follows the engine interface (lazy CUDA init, job copied only when it
-  changes); `make CUDA=1` registers `cuda` in `aad_engines.h`, so `sha1_search`, `search_tests` and the benchmark use it.
-- **Step 4 (tuning):** `cuda_tune [FILE] [SECONDS] [CSV]` sweeps per_thread x batch; RTX 4090: 512 counters/thread, batch 2^30
-  (128..4096 within 2 %, 64 is −3 %); `make cuda_resources` shows registers/spills. NVML GPU energy added to the benchmark.
-- **Step 5 (fast kernel):** for 1 tail chunk without CRC: rounds before the first nonce word computed once per thread,
-  rounds 76..79 skipped (`hash[4] = midstate[4] + ROTATE(a_76,30)`), one kernel per first-nonce word (`search_cuda_fast_k0..15`);
-  multi-chunk and PNG jobs keep the generic kernel. Checked on the CPU (kernel source as C++): 2000 random jobs, same hits as scalar.
+  hits with `atomicAdd`; the teacher's `cuda_data_t` allows 4 kernel arguments, so a launch stores at most `CUDA_MAX_HITS` (256).
+- **Step 3 (`search_cuda`, `aad_engine_cuda.h`):** the engine interface (lazy CUDA init, job copied only when it changes);
+  `make CUDA=1` registers `cuda`, so `sha1_search`, `search_tests` and the benchmark use it like any CPU engine.
+- **Step 4 (tuning):** `cuda_tune FILE [SECONDS] [CSV|-] [quick]` (per_thread x batch sweep, generic vs fast, registers and
+  blocks/SM); `make cuda_blocks` (block size x register limit); NVML GPU energy in `aad_bench.h`.
+- **Step 5 (fast kernel, 1 tail chunk):** the words before the first changing nonce word (NK) are the same for all of a
+  thread's counters, so rounds 0..NK−1 run once per thread; rounds 76..79 are skipped (`hash[4] = midstate[4] + ROTATE(a_76,30)`);
+  NK is a template parameter (16 copies of the unrolled loop, a `switch` picks one).
+- **C (window counter):** the changing digits live in the 4 words NK..NK+3, in registers, as one 128-bit number with each digit
+  byte = digit + (256 − radix): +1 is a plain 128-bit addition (carries move by themselves), wrapped bytes are fixed with a
+  zero-byte test; no run-time-indexed `tail[]` any more (registers 96 → 79, 5 → 6 blocks/SM).
+- **B, D:** schedule XORs the thread-constant words first (the compiler hoists them out of the loop); hit test `(a & m2) == t2`
+  without the addition. Switchable (`-DCUDA_OPT_B=0`, `-DCUDA_OPT_D=0`), measured with `make cuda_variants`.
+- **One NK per warp:** each warp uses the smallest NK of its 32 threads (`__reduce_min_sync`): with one NK per thread, PDF
+  warps (radix 10) ran two copies of the loop one after the other (1–2 threads per warp cross a multiple of 1000).
+- **Step 8 (PNG, `search_cuda_fast_crc_kernel`):** the CRC sits right after the nonce, inside the window; it is kept in a
+  register and updated with André's per-digit tables (J2), copied to shared memory per block: the last m digits wrapped and
+  the one before went up, so `crc ^= w_tab[m] ^ x_tab[digit][new value]` (2 shared reads, the same work in every thread).
+- **Any NVIDIA GPU:** `CUDA_ARCH` detected with `nvidia-smi` (sm_75 if there is no GPU, override as before); the kernel file is a
+  fatbin with SASS for `CUDA_ARCHS` plus PTX, so newer GPUs (RTX 5090 = sm_120, CUDA ≥ 12.8) can load it; `make CUDA=1
+  CUDA_PER_THREAD=... CUDA_BATCH=...` for another GPU's `cuda_tune` values; `AAD_CUDA_KERNEL=path` to run from another folder.
+- **Host robustness:** a launch with more than 256 hits is searched again in halves when the caller has room (low `-z`); hits
+  returned in increasing order (`sha1_search` reports `hits[0]`); launches split at 2^36 counters; block size must be a
+  multiple of 32 (compile-time check).
 
-**Still to do:** merge into `main`; record RTX 4090 attempts/min and energy in Results / `results.csv`; 32-bit hits on all
-formats (PNG front-end and extra file type not written yet).
+**Decisions:**
+- CU1: driver API and the teacher's `aad_cuda_utilities.h`, like the course examples.
+- CU2: contiguous range per thread (512 counters) + odometer: divisions once per thread, and only the low digits change, which
+  is what makes NK and the window possible (1 counter per thread was 3–6x slower).
+- CU3: job in `__constant__` (read by every thread, same address), hit counter with `atomicAdd` (hits are rare).
+- CU4: kernel choice on the host: `fast` (1 chunk, no CRC: PPM, PDF, GZIP), `fast_crc` (1 chunk, CRC after the nonce, tables
+  available: PNG), generic `search_cuda_kernel` for anything else (several chunks, other layouts): always correct.
+- CU5: correctness first on the CPU: the `.cu` file compiles as C++ with the CUDA keywords stubbed, and every kernel is compared
+  with `search_scalar` on 6000 random jobs (radix 2..256, random bases, counters near carries, 2086 with a CRC, NK lowered at
+  random like a mixed warp) and on the real PNG, GZIP, PDF and PPM jobs; deliberately broken versions must fail.
+- CU6: tuning decided by measurements on the GPU (`cuda_tune`, `make cuda_blocks`, `make cuda_variants`, ncu), not by guesses:
+  E (copy back only existing hits) and J (`__launch_bounds__` with 7–8 blocks/SM) gave nothing and were removed.
+
+**Results (RTX 4090, 450 W limit, 3 x 60 s median, `results.csv`, `final_bench.txt`, `final_quick.txt`):**
+
+| File | Kernel | Attempts/min | GPU W | Attempts/J (GPU) | fast vs generic | Rounds/attempt |
+|---|---|---|---|---|---|---|
+| `example_frame_001.ppm` | fast | 2.501e12 | 409 | 1.02e8 | +36.1 % | 68 (NK 8) |
+| `deti_4_2_37_original.pdf` | fast | 2.443e12 | 398 | 1.02e8 | +35.3 % | 70 (NK 6) |
+| `example_frame_001_original.png` | fast_crc | 2.206e12 | 397 | 9.27e7 | +29.3 % | 74 (NK 2) + CRC |
+| `example_frame_001.ppm.gz` | fast | 2.354e12 | 395 | 9.94e7 | +30.5 % | 74 (NK 2) |
+
+Expected time per 32-bit hit: 2^32 / 4.2e10 per s ≈ 0.1 s. CPU energy on this server is not usable (RAPL reads 1.2 W, also with
+`turbostat`), so only GPU energy is reported.
+
+Speed of each step on the PPM (same day, back to back; `versions_*.csv`, `results.csv`):
+
+| Version | Attempts/min | Step |
+|---|---|---|
+| v1 first CUDA engine | 1.788e12 | |
+| v2 tuned 512 / 2^30 | 1.832e12 | +2.5 % |
+| v3 fast kernel, NK = 0 | 1.892e12 | +3.3 % |
+| v4 fast kernel, NK per thread | 1.978e12 | +4.6 % |
+| C window counter | 2.466e12 | +21–25 % |
+| B + D | 2.508e12 | +1.7 % |
+| final (one NK per warp, PNG kernel) | 2.501e12 | same (within noise) |
+
+Total +40 %. Block size (64..1024) and register limits: within noise (1024 slower, spills); 128 kept.
+
+Power limit (`nvidia-smi -pl`, `power.csv`, v4 kernel): 450 W 100 % speed / 100 % attempts/J, 350 W 95 % / 115 %,
+300 W 91 % / 128 %, 250 W 85 % / 143 %, 200 W 69 % / 147 %.
+
+**Evidence (final kernels; `ncu_final_*.txt`, `sass_counts_final.txt`, `resources_final.txt`, `dmon*.log`):**
+- ncu: compute (SM) throughput 96 %, the integer ALU is the busiest pipeline (96 %), memory 0 % (PPM) / 1.5 % (PNG): the
+  kernels are limited by integer instructions, so only fewer instructions can make them faster (occupancy is not the limit).
+- Instructions per attempt (thread instructions / 2^30): 557 (PPM) — about the SHA1 minimum: 68 rounds x 5 + 60 schedule
+  words x 3 = 520, + ~30 window counter + hit test; 631 (PNG): +6 rounds (nonce at byte 0) and ~26 for the CRC.
+- SASS: ROTATE = 1 `SHF`, F1..F4 and the XORs = `LOP3`, 5-term adds = 2 `IADD3`; no local memory (`LDL`/`STL` 0); the CRC
+  tables are read with `LDS` (shared memory). 80 registers (fast), 87 (fast_crc), 0 bytes stack.
+- dmon: power 403 → ~424 W, 72 → 82 °C, SM clock 2640 → 2580 MHz (PPM); PNG run after the others: at the 450 W limit for 3 s,
+  then 76 → 82 °C and 2595 → 2445 MHz. Run-to-run drift (run 1 is always the fastest) is the boost clock dropping with heat.
+
+**Test:** `make test` with `CUDA=1` on the RTX 4090 (every engine, `cuda` included, finds exactly the scalar hits); CPU
+simulation as in CU5.
+
+**Run:** `export CUDA=1 && make && make test`, then `./sha1_search -e cuda FILE` or `make bench ENGINE=cuda LABEL=...`;
+`make cuda_tune && ./cuda_tune FILE 3 - quick` shows the kernel used and fast vs generic.
+
+**Still possible:** nonce placed later in its 64-byte chunk by the PNG/GZIP front-ends (more rounds computed once per thread,
+up to ~+10 %); a fast path for jobs with several tail chunks (none of our formats needs it).
 
 ## Unassigned
 
@@ -491,6 +570,8 @@ Search runs:
 | 2026-11-14 | Intel Xeon @ 2.10 GHz (cloud VM, 1 core) | scalar | `example_frame_001.ppm` (1 tail chunk) | 32 | 1,150,101,452 | 96.3 s | 7.2e8 | hit, counter 1150101451, SHA1 `c8577147ed9038976bfa23b9fba717f600000000` |
 
 | 2026-11-18 | Intel Core i7-12700H | avx2 | `deti_4_2_37_original.pdf` (1 tail chunk) | 32 | 4,051,364,714 | 78.0 s | 3.1e9 | hit, counter 4051364713, SHA1 `f04350e83b1f1bb340ae2c81f7b9b10e00000000` (= teacher's) |
+| 2026-11-23 | Intel Core Ultra 7 255H (16 cores) | omp | `example_frame_001_original.png` (1 tail chunk) | 32 | 1,765,412,154 | 7.5 s | 1.4e10 | hit, counter 1765412153, SHA1 `35f65903b7584b874f61bc3adcf6d75b00000000`, all chunk CRCs good, pixels unchanged |
+| 2026-11-23 | Intel Core Ultra 7 255H (16 cores) | omp | `example_frame_001.ppm.gz` (1 tail chunk) | 32 | 3,103,507,261 | 10.7 s | 1.7e10 | hit, counter 3103507260, SHA1 `dae5a7f6d1cece9135ab498a4d7175f800000000`, `gzip -t` ok, `zcat` = the original PPM |
 
 | 2026-11-23 | Apple M5 (10 cores) | neon | `example_frame_001.ppm` (1 tail chunk) | 32 | 1,150,101,452 | 79.6 s | 8.7e8 | hit, counter 1150101451, SHA1 `c8577147ed9038976bfa23b9fba717f600000000` (= scalar's) |
 
@@ -508,6 +589,10 @@ Benchmarks (`sha1_search -B`, median of the runs):
 | 2026-11-18 | test | Intel Core i7-12700H | avx2 | `example_frame_001.ppm` (1) | 3 x 5 s | 2.68e9 | 4.46e7 | NA |
 | 2026-11-22 | m5 | Apple M5 (10 cores), Apple clang, no OpenMP | scalar | `example_frame_001.ppm` (1) | 3 x 5 s | 4.16e8 | 6.93e6 | NA (no RAPL) |
 | 2026-11-22 | m5 | Apple M5 (10 cores), Apple clang, no OpenMP | neon | `example_frame_001.ppm` (1) | 3 x 5 s | 7.37e8 | 1.23e7 | NA (no RAPL) |
+| 2026-11-23 | rtx4090-final | i9-10940X + NVIDIA GeForce RTX 4090 | cuda | `example_frame_001.ppm` (1) | 3 x 60 s | 2.50e12 | 4.17e10 | GPU 409 W, 1.02e8 attempts/J |
+| 2026-11-23 | rtx4090-final | i9-10940X + NVIDIA GeForce RTX 4090 | cuda | `deti_4_2_37_original.pdf` (1) | 3 x 60 s | 2.44e12 | 4.07e10 | GPU 398 W, 1.02e8 attempts/J |
+| 2026-11-23 | rtx4090-final | i9-10940X + NVIDIA GeForce RTX 4090 | cuda | `example_frame_001_original.png` (1) | 3 x 60 s | 2.21e12 | 3.68e10 | GPU 397 W, 9.27e7 attempts/J |
+| 2026-11-23 | rtx4090-final | i9-10940X + NVIDIA GeForce RTX 4090 | cuda | `example_frame_001.ppm.gz` (1) | 3 x 60 s | 2.35e12 | 3.92e10 | GPU 395 W, 9.94e7 attempts/J |
 
 cloud-vm: 5 s test runs. thinkpad: report-quality runs (`-B 60 -r 3`, raw data in `results.csv`); runs within 0.4 % of each other;
 ≈ 6.4 min and ≈ 15 kJ per 32-bit hit; power is the whole CPU package (other cores, integrated GPU), not only this program;
