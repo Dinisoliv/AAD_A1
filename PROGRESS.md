@@ -15,7 +15,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 |---|---|---|---|---|
 | Common part | ✅ 6 of 6 tasks | 0 | 0 | Rafael |
 | Group 1: CPU SIMD line | 2 of 8 | 4 | 2 | Rafael + Guilherme |
-| Group 2: GPU line | 1 of 8 (PNG front-end, branch `png-frontend`) | 3 (CUDA engine, tuning, GPU energy: on branch `cuda-engine`, not merged) | 4 | Dinis + André |
+| Group 2: GPU line | 2 of 8 (PNG front-end, GZIP extra file type: branch `png-frontend`) | 3 (CUDA engine, tuning, GPU energy: on branch `cuda-engine`, not merged) | 3 | Dinis + André |
 | Unassigned | 0 of 2 | 0 | 2 | |
 | Planning | work plan + ideas list | | | Dinis |
 
@@ -45,6 +45,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | 2026-11-22 | Rafael | Status check: NEON engine run and tested on an Apple M5; `make` fails on macOS (`-fopenmp`) | (no commit) |
 | 2026-11-22 | Rafael | macOS build in the makefile (Homebrew libomp if installed, else no OpenMP); Linux unchanged | `Add macOS build to makefile and update progress log` |
 | 2026-11-23 | André | Group 2: PNG front-end (`counter` tEXt chunk before IEND, CRC per attempt, 1 tail chunk); CRC prefix up to the nonce precomputed; per-digit CRC tables + incremental CRC in `next_nonce` (+32..51 %); real 32-bit hit | `Add PNG front-end: counter tEXt chunk before IEND` (branch `png-frontend`) |
+| 2026-11-23 | André | Group 2: extra file type = GZIP (empty extra member, nonce in its header comment, no CRC, 1 tail chunk); real 32-bit hit | `Add GZIP front-end: empty extra member with the nonce in its comment` (branch `png-frontend`) |
 
 ---
 
@@ -417,7 +418,7 @@ The benchmark prints `unknown CPU` (no `/proc/cpuinfo` on macOS) and energy `NA`
 | Task | Type | Status | Who | Notes |
 |---|---|---|---|---|
 | PNG front-end | mandatory | ✅ `prepare_png` (branch `png-frontend`) | Group 2 | `counter` tEXt chunk before IEND, 12 decimal digits + leading-'0' filler for 1 tail chunk (PNA), existing chunk reused (PNB); `job_enable_crc()` now precomputes the CRC up to the first nonce byte; J2: CRC linear, so CRC = const ^ one table entry per digit (`crc_digit[]` in the job, built once); J3: `next_nonce` XORs out the old / in the new entry of the changed digits only (usually 2 lookups). PNG speed before → after (Ultra 7 255H, 3 x 5 s): scalar 4.36e8 → 5.76e8, avx2 9.14e8 → 1.38e9, omp 1.03e10 → 1.45e10 attempts/min (PPM without CRC: 6.34e8, 1.58e9, 1.64e10); tests 5c (reproduces the teacher's final PNG byte by byte, tables = byte-by-byte CRC) |
-| Extra file type front-end | mandatory | ⬜ | | type TBD |
+| Extra file type front-end | mandatory | ✅ GZIP, `prepare_gzip` (branch `png-frontend`) | André | `.gz`/`.tgz`: an EMPTY member appended (RFC 1952 allows several), its header comment = 12 decimal digits; `zcat` output unchanged and no CRC to update (CRC of no data = 0); leading-'0' filler for 1 tail chunk (GZA); our member reused if already there (GZB); MTIME 0, OS 255, empty deflate `03 00`; only magic bytes checked, tests 5d run `gzip -t` + `zcat`/`cmp` (GZC); note: `gzip -l` reads only the last member, so it shows CRC 0 and size 0 |
 | CUDA engine | mandatory | 🔄 written on branch `cuda-engine` (not merged into `main`) | Dinis | uses `search_job_t`; helpers are `__host__ __device__`; needs a `__constant__` CRC table for PNG · `aad_engine_cuda.h`, `aad_search_cuda_kernel.cu`; registered as `cuda` with `make CUDA=1` |
 | CUDA tuning | recommended | 🔄 on branch `cuda-engine`: `cuda_tune` sweep, defaults for RTX 4090, fast 1-chunk kernel | Dinis | best config: 512 counters/thread, batch 2^30; attempts/min not yet recorded here |
 | MPI | recommended | ⬜ | | |
@@ -469,6 +470,7 @@ Search runs:
 
 | 2026-11-18 | Intel Core i7-12700H | avx2 | `deti_4_2_37_original.pdf` (1 tail chunk) | 32 | 4,051,364,714 | 78.0 s | 3.1e9 | hit, counter 4051364713, SHA1 `f04350e83b1f1bb340ae2c81f7b9b10e00000000` (= teacher's) |
 | 2026-11-23 | Intel Core Ultra 7 255H (16 cores) | omp | `example_frame_001_original.png` (1 tail chunk) | 32 | 1,765,412,154 | 7.5 s | 1.4e10 | hit, counter 1765412153, SHA1 `35f65903b7584b874f61bc3adcf6d75b00000000`, all chunk CRCs good, pixels unchanged |
+| 2026-11-23 | Intel Core Ultra 7 255H (16 cores) | omp | `example_frame_001.ppm.gz` (1 tail chunk) | 32 | 3,103,507,261 | 10.7 s | 1.7e10 | hit, counter 3103507260, SHA1 `dae5a7f6d1cece9135ab498a4d7175f800000000`, `gzip -t` ok, `zcat` = the original PPM |
 
 Reproduce instantly: `./sha1_search -s 1150101451 examples/example_frame_001.ppm`.
 Expected time per 32-bit hit at this speed: 2^32 / (7.2e8 / 60) ≈ 6 minutes (this run was lucky).

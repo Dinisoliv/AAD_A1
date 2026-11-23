@@ -12,6 +12,7 @@
 //   5b. PDF front-end comment inserted before startxref reproduces the teacher's final PDF; template reused; filler alignment
 //   5c. PNG front-end "counter" tEXt chunk before IEND: 1 tail chunk, good CRCs, reproduces the teacher's final PNG; chunk reused;
 //                    per-digit CRC tables (J2) = byte-by-byte CRC
+//   5d. GZIP front-end empty extra member, nonce in its comment: 1 tail chunk, gzip -t and zcat give the original; member reused
 //   6. engines (R1)  every engine in aad_engines.h finds EXACTLY the same hits as the scalar engine,
 //                    (in any order: SIMD lanes and GPU threads report hits out of order),
 //                    and every scalar hit is checked with a full SHA1 of the modified file
@@ -596,6 +597,82 @@ static void test_png_front_end(void)
 
 
 //
+// 5d. GZIP front-end (Group 2, extra file type)
+//
+
+// gzip_ok(): the real gzip program accepts the file AND zcat gives exactly the bytes of original (GZC)
+static int gzip_ok(const char *file_name,const char *original)
+{
+  char command[700];
+  snprintf(command,sizeof(command),"gzip -t '%s' 2>/dev/null && zcat '%s' 2>/dev/null | cmp -s - '%s'",file_name,file_name,original);
+  return system(command) == 0;
+}
+
+static void test_gzip_front_end(void)
+{
+  static const char gz[] = "examples/example_frame_001.ppm.gz",ppm[] = "examples/example_frame_001.ppm";
+  static const char tmp_gz[] = "/tmp/aad_search_tests.gz";
+  static const u08_t member_end[11] = { 0,0x03,0,0,0,0,0,0,0,0,0 };
+  file_buf_t f,orig;
+  search_job_t job;
+  u32_t tail[MAX_TAIL_CHUNKS * 16],h1[5],h2[5];
+
+  section("5d. GZIP front-end");
+  if(load_file(gz,&orig) != 0)
+  {
+    check(0,"cannot load the example gzip file (make it with: gzip -nk examples/example_frame_001.ppm)");
+    return;
+  }
+  // a new empty member is appended; the original bytes are untouched
+  if(prepare_gzip(gz,32,&f,&job) == 0)
+  {
+    long digits = job.tail_file_offset + job.nonce_pos;
+    int filler = (int)(digits - orig.size - 10);
+    check(job.n_tail_chunks == 1 && job.nonce_len == 12 && job.radix == 10 && job.crc_pos < 0 && digits % 64 <= 32 &&
+          filler >= 0 && filler < 64 && f.size == orig.size + 10 + filler + 12 + 11 && memcmp(f.data,orig.data,(size_t)orig.size) == 0 &&
+          memcmp(&f.data[orig.size],"\x1f\x8b\x08\x10\0\0\0\0\0\xff",10) == 0 && memcmp(&f.data[f.size - 11],member_end,11) == 0,
+          "gzip: empty member appended (comment = nonce, 03 00, zero CRC and size), digits aligned for 1 tail chunk, no CRC");
+    memcpy(tail,job.tail,sizeof(tail));
+    write_nonce(&job,tail,1765412153u);
+    job_hash(&job,tail,h1);
+    apply_counter(&job,1765412153u,&f);
+    sha1_buffer(f.data,f.size,h2);
+    check(memcmp(&f.data[digits],"001765412153",12) == 0 && memcmp(h1,h2,sizeof(h1)) == 0,
+          "gzip + counter 1765412153: midstate + tail = full SHA1 of the modified file");
+    check(odometer_agrees(&job,999999990000ull,20000),"gzip odometer = divisions (radix 10, wrap-around)");
+    check(write_bytes(tmp_gz,f.data,f.size) == 0 && gzip_ok(tmp_gz,ppm),
+          "gzip -t accepts the modified file and zcat gives exactly the original PPM");
+    free(f.data);
+    // the modified file again: our member is reused, nothing is appended
+    if(prepare_gzip(tmp_gz,32,&f,&job) == 0)
+    {
+      check(f.size == orig.size + 10 + filler + 12 + 11 && job.tail_file_offset + job.nonce_pos == digits,
+            "gzip with our member already at the end: member reused (size unchanged, same digits)");
+      free(f.data);
+    }
+    else
+      check(0,"prepare_gzip on the modified gzip file");
+  }
+  else
+    check(0,"prepare_gzip on the example gzip file");
+  // bad files must be rejected
+  FILE *saved = stderr,*null = fopen("/dev/null","w");
+  if(null != NULL)
+    stderr = null;
+  int rejected = (prepare_gzip(ppm,32,&f,&job) != 0);
+  rejected = rejected && write_bytes(tmp_gz,orig.data,10) == 0 && prepare_gzip(tmp_gz,32,&f,&job) != 0; // too short
+  if(null != NULL)
+  {
+    stderr = saved;
+    fclose(null);
+  }
+  unlink(tmp_gz);
+  check(rejected,"rejects a PPM and a 10-byte gzip file");
+  free(orig.data);
+}
+
+
+//
 // 6. engines (R1)
 //
 
@@ -678,6 +755,7 @@ static void test_engines(void)
   test_engines_on(small_ppm);
   test_engines_on("examples/deti_4_2_37_original.pdf");
   test_engines_on("examples/example_frame_001_original.png");
+  test_engines_on("examples/example_frame_001.ppm.gz");
   if(N_ENGINES == 1)
     printf("  (only the scalar engine is registered: add engines to aad_engines.h and they are compared here automatically)\n");
 }
@@ -699,6 +777,7 @@ int main(void)
   test_ppm_front_end();
   test_pdf_front_end();
   test_png_front_end();
+  test_gzip_front_end();
   test_engines();
   unlink(small_ppm);
   if(n_failed == 0)
