@@ -235,34 +235,67 @@ __device__ static void search_cuda_fast_loop_odometer(u32_t *tail,u64_t first,u6
 }
 
 // the same with the window of item 3: changing digit bytes are pc..pl (tail offsets), all inside words NK..NK+3
-template <int NK>
+//
+// CRC = true (PNG, step 8): the 4 CRC bytes at tail offset cp (after the nonce) are also inside the window; they are
+// kept as a separate register crc (the window words hold 0 there) and updated with the per-digit tables of J2
+// (crc_digit, aad_file_core.h), in shared memory:
+//   x_tab[j * radix + d] = crc_digit[j][d] ^ crc_digit[j][d - 1]  (digit j went from d - 1 to d; d = 0: from radix - 1)
+//   w_tab[m] = x_tab[last digit][0] ^ ... ^ x_tab[m-th digit from the end][0]  (the last m digits wrapped to 0)
+// +1 on the counter = the last m digits wrap (m = number of wrapped bytes, from the zero-byte test of the increment)
+// and the digit before them goes up by one, so  crc ^= w_tab[m] ^ x_tab[that digit][its new value]
+// (two shared memory reads and about 30 instructions per attempt, the same for every thread: no divergence)
+//
+__device__ static u32_t popc32(u32_t x)
+{
+#ifdef __CUDA_ARCH__
+  return (u32_t)__popc(x);
+#else
+  return (u32_t)__builtin_popcount(x);
+#endif
+}
+
+template <int NK,bool CRC>
 __device__ static void search_cuda_fast_loop(const u32_t *tail,u64_t first,u64_t start,u64_t end,u32_t mask,
-                                             u32_t *storage,int pc,int pl)
+                                             u32_t *storage,int pc,int pl,const u32_t *x_tab,const u32_t *w_tab)
 {
   constexpr int WS = (16 - NK < 4) ? 16 - NK : 4; // window size (smaller at the end of the chunk)
   const u32_t ex = (u32_t)(256 - c_job.radix) & 0xFFu;
   u32_t wc[16],w[16],s[WS],bb[WS],hm[WS],inc[WS],a,b,c,d,e;
+  u32_t crc = 0u,crc_hi_sel = 0u,crc_lo_sel = 0u,crc_sh = 0u;
+  int crc_wi = -10,np = c_job.nonce_pos,radix = c_job.radix;
 
 #pragma unroll
   for(int i = 0;i < 16;i++)
     wc[i] = tail[i];
+  if(CRC)
+  { // the CRC as written by write_nonce(), then 0 in its bytes; crc_wi = its window word, crc_sh = 8 * byte offset
+    int cp = c_job.crc_pos;
+    crc = (tail_get_byte(tail,cp) << 24) | (tail_get_byte(tail,cp + 1) << 16) | (tail_get_byte(tail,cp + 2) << 8) |
+          tail_get_byte(tail,cp + 3);
+    crc_wi = (cp >> 2) - NK;
+    crc_sh = 8u * (u32_t)(cp & 3);
+    crc_hi_sel = 0xFFFFFFFFu >> crc_sh;                           // CRC bits in word crc_wi
+    crc_lo_sel = (crc_sh == 0u) ? 0u : 0xFFFFFFFFu << (32u - crc_sh); // CRC bits in word crc_wi + 1
+  }
   // the window: s (digits + ex), bb (to get the word back), hm (0x80 in each changing byte), inc (+1 on the last digit)
 #pragma unroll
   for(int i = 0;i < WS;i++)
   {
-    u32_t base = 0u,exw = 0u,h = 0u;
+    u32_t base = 0u,exw = 0u,h = 0u,word = tail[NK + i];
     for(int k = 0;k < 4;k++)
     {
       int pos = 4 * (NK + i) + k,shift = 8 * (3 - k);
       if(pos >= pc && pos <= pl)
       {
-        base |= (u32_t)c_job.nonce_base[pos - c_job.nonce_pos] << shift;
+        base |= (u32_t)c_job.nonce_base[pos - np] << shift;
         exw |= ex << shift;
         h |= 0x80u << shift;
       }
     }
+    if(CRC)
+      word &= ~(((i == crc_wi) ? crc_hi_sel : 0u) | ((i == crc_wi + 1) ? crc_lo_sel : 0u));
     bb[i] = base - exw;
-    s[i] = tail[NK + i] - bb[i];
+    s[i] = word - bb[i];
     hm[i] = h;
     inc[i] = ((pl >> 2) == NK + i) ? 1u << (8 * (3 - (pl & 3))) : 0u;
   }
@@ -287,13 +320,23 @@ __device__ static void search_cuda_fast_loop(const u32_t *tail,u64_t first,u64_t
 #endif
   for(u64_t k = start;k < end;k++)
   {
-    // the 16 words: constants, except the window
+    // the 16 words: constants, except the window (+ the CRC, placed big-endian at its byte offset)
 #pragma unroll
     for(int i = 0;i < 16;i++)
       w[i] = wc[i];
+    u32_t crc_hi = 0u,crc_lo = 0u;
+    if(CRC)
+    {
+      crc_hi = crc >> crc_sh;
+      crc_lo = (crc_sh == 0u) ? 0u : crc << (32u - crc_sh);
+    }
 #pragma unroll
     for(int i = 0;i < WS;i++)
+    {
       w[NK + i] = s[i] + bb[i];
+      if(CRC)
+        w[NK + i] ^= ((i == crc_wi) ? crc_hi : 0u) ^ ((i == crc_wi + 1) ? crc_lo : 0u);
+    }
     a = a0;
     b = b0;
     c = c0;
@@ -317,7 +360,7 @@ __device__ static void search_cuda_fast_loop(const u32_t *tail,u64_t first,u64_t
       }
     }
     // next nonce: s + inc (128 bits, last word first), then the wrapped digit bytes (now 0) become ex
-    u32_t carry = 0u;
+    u32_t carry = 0u,wrapped = 0u;
 #pragma unroll
     for(int i = WS - 1;i >= 0;i--)
     {
@@ -326,9 +369,25 @@ __device__ static void search_cuda_fast_loop(const u32_t *tail,u64_t first,u64_t
       carry = (u32_t)(sum >> 32);
       u32_t z = ~(((s[i] & 0x7F7F7F7Fu) + 0x7F7F7F7Fu) | s[i]) & hm[i]; // 0x80 in each changing byte that is 0
       s[i] += (z >> 7) * ex;
+      if(CRC)
+        wrapped += popc32(z);
+    }
+    if(CRC && k + 1u < end)
+    { // the digit before the wrapped ones went up by one: its byte (tail offset pt) is read from the window
+      int pt = pl - (int)wrapped,wi = (pt >> 2) - NK;
+      u32_t sw = s[0];
+#pragma unroll
+      for(int i = 1;i < WS;i++)
+        sw = (wi == i) ? s[i] : sw;
+      u32_t digit = ((sw >> (8 * (3 - (pt & 3)))) - ex) & 0xFFu;
+      crc ^= w_tab[wrapped] ^ x_tab[(pt - np) * radix + (int)digit];
     }
   }
 }
+
+#if RECOMENDED_CUDA_BLOCK_SIZE % 32 != 0
+# error "RECOMENDED_CUDA_BLOCK_SIZE must be a multiple of 32 (warp_min() needs whole warps)"
+#endif
 
 // the smallest value among the 32 threads of a warp (every thread of the warp must call it: block sizes are multiples
 // of 32); the CPU simulation of this file defines AAD_WARP_MIN and its own warp_min()
@@ -348,8 +407,9 @@ __device__ static int warp_min(int v)
 }
 #endif
 
-extern "C" __global__ __launch_bounds__(RECOMENDED_CUDA_BLOCK_SIZE,1)
-void search_cuda_fast_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t *storage)
+template <bool CRC>
+__device__ static void search_cuda_fast_entry(u64_t first,u64_t count,u32_t per_thread,u32_t *storage,
+                                              const u32_t *x_tab,const u32_t *w_tab)
 {
   u64_t n = (u64_t)threadIdx.x + (u64_t)blockDim.x * (u64_t)blockIdx.x;
   u64_t start = n * (u64_t)per_thread,end = 0u;
@@ -379,8 +439,10 @@ void search_cuda_fast_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t *sto
     nk = pc >> 2;           // its word
     if(nk > 15)
       nk = 15; // only when the thread has a single counter (nothing changes)
-    // the range wraps around the whole nonce (tiny nonces only), or the changing digits do not fit in the window (rare)
-    odometer = (x != y || (pl >> 2) >= nk + 4);
+    // the range wraps around the whole nonce (tiny nonces only), or the changing digits (and the CRC, which comes after
+    // them) do not fit in the window (rare)
+    int last_word = CRC ? ((c_job.crc_pos + 3) >> 2) : (pl >> 2);
+    odometer = (x != y || last_word >= nk + 4);
   }
   // the same NK for the whole warp (the smallest one, which is correct for every thread: it only means more rounds per
   // attempt for some); with different NKs the threads of a warp would run several copies of the loop one after the
@@ -397,11 +459,46 @@ void search_cuda_fast_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t *sto
   }
   switch(nkw)
   {
-#   define FAST_CASE(k) case k: search_cuda_fast_loop<k>(tail,first,start,end,mask,storage,pc,pl); break;
+#   define FAST_CASE(k) case k: search_cuda_fast_loop<k,CRC>(tail,first,start,end,mask,storage,pc,pl,x_tab,w_tab); break;
     FAST_CASE(0)  FAST_CASE(1)  FAST_CASE(2)  FAST_CASE(3)  FAST_CASE(4)  FAST_CASE(5)  FAST_CASE(6)  FAST_CASE(7)
     FAST_CASE(8)  FAST_CASE(9)  FAST_CASE(10) FAST_CASE(11) FAST_CASE(12) FAST_CASE(13) FAST_CASE(14) FAST_CASE(15)
 #   undef FAST_CASE
   }
+}
+
+// the two kernels: without CRC (PPM, PDF, GZIP) and with the CRC (PNG; the host checks that crc_fast is set, the CRC
+// comes after the nonce and everything is in one chunk)
+extern "C" __global__ __launch_bounds__(RECOMENDED_CUDA_BLOCK_SIZE,1)
+void search_cuda_fast_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t *storage)
+{
+  search_cuda_fast_entry<false>(first,count,per_thread,storage,NULL,NULL);
+}
+
+extern "C" __global__ __launch_bounds__(RECOMENDED_CUDA_BLOCK_SIZE,1)
+void search_cuda_fast_crc_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t *storage)
+{
+  __shared__ u32_t x_tab[MAX_CRC_DIGIT_TABLE],w_tab[MAX_NONCE_LEN + 1];
+  int r = c_job.radix,nl = c_job.nonce_len;
+
+  // the tables of the CRC update, built by each block from c_job.crc_digit (radix * nonce_len <= MAX_CRC_DIGIT_TABLE)
+  for(int i = (int)threadIdx.x;i < r * nl;i += (int)blockDim.x)
+  {
+    int dg = i % r;
+    x_tab[i] = c_job.crc_digit[i] ^ c_job.crc_digit[i - dg + ((dg == 0) ? r - 1 : dg - 1)];
+  }
+  if(threadIdx.x == 0u)
+  {
+    u32_t acc = 0u;
+    w_tab[0] = 0u;
+    for(int m = 1;m <= nl;m++)
+    {
+      int j = nl - m; // digit index of the m-th digit from the end
+      acc ^= c_job.crc_digit[j * r] ^ c_job.crc_digit[j * r + r - 1];
+      w_tab[m] = acc;
+    }
+  }
+  __syncthreads();
+  search_cuda_fast_entry<true>(first,count,per_thread,storage,x_tab,w_tab);
 }
 
 #undef T

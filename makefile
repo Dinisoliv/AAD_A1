@@ -35,8 +35,22 @@ OPENCL_DIR = $(CUDA_DIR)
 #   NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition --- sm_120
 #
 
-# override per machine without editing: make CUDA_ARCH=sm_89 ...  or  export CUDA_ARCH=sm_89 (RTX 4090)
-CUDA_ARCH ?= sm_75
+#   RTX 4090 -------------------------------------------------- sm_89
+#   RTX 5090 -------------------------------------------------- sm_120 (needs CUDA >= 12.8)
+#
+# default: the architecture of the first GPU of this machine (nvidia-smi), sm_75 if there is none (e.g. building on a
+# laptop); override per machine without editing: make CUDA_ARCH=sm_89 ...  or  export CUDA_ARCH=sm_89
+# (recursive variables, so nvidia-smi only runs when a CUDA rule needs the value)
+CUDA_ARCH_DETECTED = $(shell nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -n 1 | tr -d ' .')
+CUDA_ARCH ?= $(if $(CUDA_ARCH_DETECTED),sm_$(CUDA_ARCH_DETECTED),sm_75)
+
+# the search kernel file holds machine code (SASS) for every architecture in CUDA_ARCHS plus PTX for the first one,
+# which the driver compiles at load time for any newer GPU (so one file runs on e.g. sm_89 and sm_120); default: only
+# CUDA_ARCH.  For several GPU models from one build:  make CUDA_ARCHS="sm_86 sm_89 sm_120" ...
+CUDA_ARCHS ?= $(CUDA_ARCH)
+CUDA_FIRST_ARCH = $(subst sm_,,$(firstword $(CUDA_ARCHS)))
+NVCC_GENCODE = $(foreach a,$(subst sm_,,$(CUDA_ARCHS)),-gencode arch=compute_$(a),code=sm_$(a)) \
+               -gencode arch=compute_$(CUDA_FIRST_ARCH),code=compute_$(CUDA_FIRST_ARCH)
 
 
 #
@@ -73,8 +87,10 @@ SEARCH_HEADERS = aad_data_types.h aad_sha1.h aad_sha1_cpu.h aad_png_crc.h aad_se
 
 # CUDA engine in sha1_search / search_tests: make CUDA=1 ...  (or export CUDA=1 on the GPU machine)
 # after switching CUDA on or off, run make clean first (the programs are not rebuilt automatically)
+# per GPU (cuda_tune finds the values): make CUDA=1 CUDA_PER_THREAD=1024 CUDA_BATCH=33554432 ...
+CUDA_PARAMS = $(if $(CUDA_PER_THREAD),-DCUDA_PER_THREAD=$(CUDA_PER_THREAD)u) $(if $(CUDA_BATCH),-DCUDA_BATCH=$(CUDA_BATCH)ull)
 ifdef CUDA
-SEARCH_CFLAGS  += -DAAD_CUDA -I$(CUDA_DIR)/include $(CUDA_VFLAGS)
+SEARCH_CFLAGS  += -DAAD_CUDA -I$(CUDA_DIR)/include $(CUDA_VFLAGS) $(CUDA_PARAMS)
 SEARCH_LIBS    += -lcuda
 SEARCH_HEADERS += aad_engine_cuda.h aad_cuda_utilities.h search_cuda_kernel.cubin
 endif
@@ -114,7 +130,7 @@ scaling:	sha1_search
 #
 
 search_cuda_kernel.cubin:	aad_search_cuda_kernel.cu aad_search.h aad_sha1.h aad_data_types.h makefile
-	nvcc -arch=$(CUDA_ARCH) $(NVCC_TUNE_FLAGS) --compiler-options -O2,-Wall,-Wextra -I$(CUDA_DIR)/include --cubin $< -o $@
+	nvcc $(NVCC_GENCODE) $(NVCC_TUNE_FLAGS) --compiler-options -O2,-Wall,-Wextra -I$(CUDA_DIR)/include --fatbin $< -o $@
 
 cuda_step1:	cuda_step1.c search_cuda_kernel.cubin $(SEARCH_HEADERS) aad_cuda_utilities.h
 	cc $(SEARCH_CFLAGS) -I$(CUDA_DIR)/include $< -o $@ -lcuda $(SEARCH_LIBS)

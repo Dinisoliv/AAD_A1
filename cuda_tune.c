@@ -106,14 +106,17 @@ int main(int argc,char **argv)
 
   // what the compiler made of the fast kernel: registers per thread, local memory (stack + spills), and how many
   // blocks of RECOMENDED_CUDA_BLOCK_SIZE threads fit on one SM at the same time (occupancy)
+  // (the kernel the last call used: search_cuda_fast_kernel, search_cuda_fast_crc_kernel for PNG, or the generic one)
   int regs = 0,local = 0,blocks = 0;
-  CU_CALL( cuFuncGetAttribute , (&regs,CU_FUNC_ATTRIBUTE_NUM_REGS,search_cuda_fast) );
-  CU_CALL( cuFuncGetAttribute , (&local,CU_FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES,search_cuda_fast) );
-  CU_CALL( cuOccupancyMaxActiveBlocksPerMultiprocessor , (&blocks,search_cuda_fast,RECOMENDED_CUDA_BLOCK_SIZE,0) );
+  CUfunction kf = search_cuda_cd.cu_kernel;
+  CU_CALL( cuFuncGetAttribute , (&regs,CU_FUNC_ATTRIBUTE_NUM_REGS,kf) );
+  CU_CALL( cuFuncGetAttribute , (&local,CU_FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES,kf) );
+  CU_CALL( cuOccupancyMaxActiveBlocksPerMultiprocessor , (&blocks,kf,RECOMENDED_CUDA_BLOCK_SIZE,0) );
   if(quick)
   {
-    printf("block %4d  fast kernel: %3d registers, %4d bytes local, %2d blocks/SM = %4d threads/SM  |  generic %.4g  fast %.4g attempts/min (%+.1f%%)\n",
-           RECOMENDED_CUDA_BLOCK_SIZE,regs,local,blocks,blocks * RECOMENDED_CUDA_BLOCK_SIZE,generic,fast,100.0 * (fast / generic - 1.0));
+    printf("block %4d  %-8s kernel: %3d registers, %4d bytes local, %2d blocks/SM = %4d threads/SM  |  generic %.4g  %s %.4g attempts/min (%+.1f%%)\n",
+           RECOMENDED_CUDA_BLOCK_SIZE,search_cuda_last_kernel,regs,local,blocks,blocks * RECOMENDED_CUDA_BLOCK_SIZE,generic,
+           search_cuda_last_kernel,fast,100.0 * (fast / generic - 1.0));
     free(f.data);
     return 0;
   }
