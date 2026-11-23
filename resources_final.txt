@@ -1,0 +1,22 @@
+nvcc -arch=sm_89 --resource-usage -I/usr/local/cuda/include --cubin aad_search_cuda_kernel.cu -o /dev/null
+ptxas info    : 0 bytes gmem, 2440 bytes cmem[3]
+ptxas info    : Compiling entry function 'search_cuda_fast_crc_kernel' for 'sm_89'
+ptxas info    : Function properties for search_cuda_fast_crc_kernel
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 87 registers, used 1 barriers, 1284 bytes smem, 384 bytes cmem[0], 16 bytes cmem[2]
+ptxas info    : Compile time = 1165.623 ms
+ptxas info    : Compiling entry function 'search_cuda_fast_kernel' for 'sm_89'
+ptxas info    : Function properties for search_cuda_fast_kernel
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 80 registers, used 0 barriers, 384 bytes cmem[0], 16 bytes cmem[2]
+ptxas info    : Compile time = 770.159 ms
+ptxas info    : Compiling entry function 'search_cuda_kernel' for 'sm_89'
+ptxas info    : Function properties for search_cuda_kernel
+    256 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 62 registers, used 0 barriers, 256 bytes cumulative stack size, 384 bytes cmem[0], 16 bytes cmem[2]
+ptxas info    : Compile time = 57.206 ms
+ptxas info    : Compiling entry function 'search_cuda_step1_kernel' for 'sm_89'
+ptxas info    : Function properties for search_cuda_step1_kernel
+    256 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 39 registers, used 0 barriers, 256 bytes cumulative stack size, 368 bytes cmem[0], 16 bytes cmem[2]
+ptxas info    : Compile time = 41.465 ms

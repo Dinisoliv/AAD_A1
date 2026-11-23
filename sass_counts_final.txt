@@ -1,0 +1,2 @@
+search_cuda_fast_kernel      SHF 2501 LOP3 4237 IADD3 1719 LDS 0 LDL 0 STL 0
+search_cuda_fast_crc_kernel  SHF 2710 LOP3 5163 IADD3 1878 LDS 32 LDL 0 STL 0
