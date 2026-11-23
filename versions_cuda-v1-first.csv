@@ -1,0 +1,4 @@
+date,label,machine,engine,file,tail_chunks,zero_bits,seconds,attempts,attempts_per_min,hits,energy_J,attempts_per_J
+2026-11-23 17:20,rtx4090-cuda-v1-first,"Intel(R) Core(TM) i9-10940X CPU @ 3.30GHz (28 cores)",cuda,examples/example_frame_001.ppm,1,32,60.025,1809254973440,1808491946183,413,69.886,25888845265
+2026-11-23 17:20,rtx4090-cuda-v1-first,"Intel(R) Core(TM) i9-10940X CPU @ 3.30GHz (28 cores)",cuda,examples/example_frame_001.ppm,1,32,60.003,1787780136960,1787688639778,441,69.855,25592668204
+2026-11-23 17:20,rtx4090-cuda-v1-first,"Intel(R) Core(TM) i9-10940X CPU @ 3.30GHz (28 cores)",cuda,examples/example_frame_001.ppm,1,32,60.016,1777042718720,1776562314123,441,69.874,25432181319

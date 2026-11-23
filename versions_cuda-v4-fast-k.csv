@@ -1,0 +1,4 @@
+date,label,machine,engine,file,tail_chunks,zero_bits,seconds,attempts,attempts_per_min,hits,energy_J,attempts_per_J,gpu_energy_J,attempts_per_J_gpu,attempts_per_J_cpu_gpu
+2026-11-23 17:29,rtx4090-cuda-v4-fast-k,"Intel(R) Core(TM) i9-10940X CPU @ 3.30GHz (28 cores) + NVIDIA GeForce RTX 4090",cuda,examples/example_frame_001.ppm,1,32,60.014,1987496116224,1987026113810,459,69.870,28445505493,24107.640,82442583,82204333
+2026-11-23 17:29,rtx4090-cuda-v4-fast-k,"Intel(R) Core(TM) i9-10940X CPU @ 3.30GHz (28 cores) + NVIDIA GeForce RTX 4090",cuda,examples/example_frame_001.ppm,1,32,60.022,1978906181632,1978169121158,486,69.899,28310990005,23771.275,83247793,83003723
+2026-11-23 17:29,rtx4090-cuda-v4-fast-k,"Intel(R) Core(TM) i9-10940X CPU @ 3.30GHz (28 cores) + NVIDIA GeForce RTX 4090",cuda,examples/example_frame_001.ppm,1,32,60.019,1978906181632,1978272321584,473,69.897,28311583383,23670.532,83602100,83355956
