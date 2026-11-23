@@ -62,7 +62,7 @@ SEARCH_HEADERS = aad_data_types.h aad_sha1.h aad_sha1_cpu.h aad_png_crc.h aad_se
 # CUDA engine in sha1_search / search_tests: make CUDA=1 ...  (or export CUDA=1 on the GPU machine)
 # after switching CUDA on or off, run make clean first (the programs are not rebuilt automatically)
 ifdef CUDA
-SEARCH_CFLAGS  += -DAAD_CUDA -I$(CUDA_DIR)/include
+SEARCH_CFLAGS  += -DAAD_CUDA -I$(CUDA_DIR)/include $(CUDA_VFLAGS)
 SEARCH_LIBS    += -lcuda
 SEARCH_HEADERS += aad_engine_cuda.h aad_cuda_utilities.h search_cuda_kernel.cubin
 endif
@@ -72,7 +72,7 @@ ENGINE     = scalar
 BENCH_FILE = examples/example_frame_001.ppm
 THREADS    = 1 2 4 6 8 10 12 14 16 18 20
 
-.PHONY:	all test bench scaling clean cuda_resources cuda_blocks
+.PHONY:	all test bench scaling clean cuda_resources cuda_blocks cuda_variants
 
 all:	sha1_search search_tests sha1_file
 
@@ -122,7 +122,7 @@ cuda_tune:	cuda_tune.c search_cuda_kernel.cubin $(SEARCH_HEADERS) aad_engine_cud
 CUDA_BLOCKS     = 64 128 256 512 1024
 CUDA_REGS_LIST  = 0 96 80 64
 CUDA_TUNE_FLAGS = $(if $(CUDA_BLOCK),-DRECOMENDED_CUDA_BLOCK_SIZE=$(CUDA_BLOCK))
-NVCC_TUNE_FLAGS = $(if $(CUDA_BLOCK),-DRECOMENDED_CUDA_BLOCK_SIZE=$(CUDA_BLOCK)) $(if $(filter-out 0,$(CUDA_REGS)),-maxrregcount=$(CUDA_REGS))
+NVCC_TUNE_FLAGS = $(if $(CUDA_BLOCK),-DRECOMENDED_CUDA_BLOCK_SIZE=$(CUDA_BLOCK)) $(if $(filter-out 0,$(CUDA_REGS)),-maxrregcount=$(CUDA_REGS)) $(CUDA_VFLAGS)
 
 cuda_blocks:
 	for b in $(CUDA_BLOCKS); do for r in $(CUDA_REGS_LIST); do \
@@ -130,6 +130,27 @@ cuda_blocks:
 	  $(MAKE) -s cuda_tune CUDA_BLOCK=$$b CUDA_REGS=$$r > /dev/null || exit 1; \
 	  printf "max registers %-3s " $$r; ./cuda_tune $(BENCH_FILE) 3 - quick | grep -v initialize_cuda || exit 1; \
 	done; done; rm -f search_cuda_kernel.cubin cuda_tune
+
+# step 7, experiments: make cuda_variants [VARIANT_SECONDS=10]
+#   rebuilds the kernel, search_tests and cuda_tune for every variant (CUDA_VFLAGS, see aad_search_cuda_kernel.cu),
+#   checks it (search_tests: same hits as scalar) and prints one cuda_tune quick line;
+#   base is measured first and last, so the difference between the two shows the drift (GPU getting warmer)
+#   only for this experiment: at the end the files are removed, so the next make rebuilds the normal programs
+CUDA_VARIANTS   = base B D E J7 J8 BDE base
+VARIANT_SECONDS = 10
+
+cuda_variants:
+	for v in $(CUDA_VARIANTS); do \
+	  case $$v in \
+	    base) f="" ;; B) f="-DCUDA_OPT_B" ;; D) f="-DCUDA_OPT_D" ;; E) f="-DCUDA_OPT_E" ;; \
+	    J7) f="-DCUDA_MIN_BLOCKS=7" ;; J8) f="-DCUDA_MIN_BLOCKS=8" ;; BDE) f="-DCUDA_OPT_B -DCUDA_OPT_D -DCUDA_OPT_E" ;; \
+	    *) echo "unknown variant $$v"; exit 1 ;; \
+	  esac; \
+	  rm -f search_cuda_kernel.cubin cuda_tune search_tests; \
+	  $(MAKE) -s search_tests cuda_tune CUDA_VFLAGS="$$f" > /dev/null || exit 1; \
+	  ./search_tests > /dev/null 2>&1 && t=ok || t=FAILED; \
+	  printf "%-5s tests %-6s " $$v $$t; ./cuda_tune $(BENCH_FILE) $(VARIANT_SECONDS) - quick | grep -v initialize_cuda || exit 1; \
+	done; rm -f search_cuda_kernel.cubin cuda_tune search_tests
 
 # registers / local memory (spills) used by the kernels: make cuda_resources
 cuda_resources:	aad_search_cuda_kernel.cu

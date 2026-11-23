@@ -136,6 +136,52 @@ void search_cuda_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t *storage)
   }                                                                \
   while(0)
 
+//
+// step 7 experiments (all off by default; make cuda_variants measures each one):
+//   CUDA_OPT_B       message schedule: XOR first the words that are constant in the thread (the compiler can then
+//                    compute that part once, outside the loop)
+//   CUDA_OPT_D       hit test without the addition: (h4 + ROTATE(a,30)) & mask == 0  <=>  (a & m2) == t2, with m2 and
+//                    t2 computed once (mask and target rotated by 2)
+//   CUDA_MIN_BLOCKS  __launch_bounds__(block size, N) of the fast kernel: at least N blocks per SM (fewer registers)
+//   (CUDA_OPT_E is in aad_engine_cuda.h: the host copies the hits back only when there are any)
+//
+
+#ifndef CUDA_MIN_BLOCKS
+# define CUDA_MIN_BLOCKS 1
+#endif
+
+// B: w[t] = ROTATE(w[t-3] ^ w[t-8] ^ w[t-14] ^ w[t-16],1), the words that are constant in this thread first
+// (word i < 16 is constant when it is outside the window NK..NK+WS-1; NK and WS are template constants, so the ifs
+// disappear at compile time)
+#define FAST_CONST_WORD(i)  ((i) < 16 && ((i) < NK || (i) >= NK + WS))
+#define FAST_D_TERM(i)      do { if(FAST_CONST_WORD(i)) cst ^= w[(i) & 15]; else var ^= w[(i) & 15]; } while(0)
+#define SHA1_D_FAST(t)                                                                       \
+  do                                                                                         \
+  {                                                                                          \
+    u32_t cst = 0u,var = 0u;                                                                 \
+    FAST_D_TERM((t) - 16);                                                                   \
+    FAST_D_TERM((t) - 14);                                                                   \
+    FAST_D_TERM((t) - 8);                                                                    \
+    FAST_D_TERM((t) - 3);                                                                    \
+    w[(t) & 15] = ROTATE(cst ^ var,1);                                                       \
+  }                                                                                          \
+  while(0)
+#ifdef CUDA_OPT_B
+# define SHA1_D_WINDOW(t)  SHA1_D_FAST(t)
+#else
+# define SHA1_D_WINDOW(t)  SHA1_D(t)
+#endif
+#define SHA1_ROUND_WINDOW(t)                                       \
+  do                                                               \
+  {                                                                \
+    if((t) >= 16) SHA1_D_WINDOW(t);                                \
+    if((t) < 20)      SHA1_S(SHA1_F1,t,SHA1_K1);                   \
+    else if((t) < 40) SHA1_S(SHA1_F2,t,SHA1_K2);                   \
+    else if((t) < 60) SHA1_S(SHA1_F3,t,SHA1_K3);                   \
+    else              SHA1_S(SHA1_F4,t,SHA1_K4);                   \
+  }                                                                \
+  while(0)
+
 // counters first+start .. first+end-1, words 0..NK-1 of tail[] do not change in this range; next nonce with
 // next_nonce() (the step 5 loop, now only the fallback of the loop below)
 template <int NK>
@@ -229,6 +275,12 @@ __device__ static void search_cuda_fast_loop(const u32_t *tail,u64_t first,u64_t
     SHA1_S(SHA1_F1,t,SHA1_K1);
   }
   const u32_t a0 = a,b0 = b,c0 = c,d0 = d,e0 = e,h4 = c_job.midstate[4];
+#ifdef CUDA_OPT_D
+  // (h4 + r) & mask == 0  <=>  r & mask == (0 - h4) & mask (mask = low bits), and r = ROTATE(a,30): rotate both by 2
+  const u32_t tg = (0u - h4) & mask,m2 = ROTATE(mask,2),t2 = ROTATE(tg,2);
+#else
+  (void)h4;
+#endif
   for(u64_t k = start;k < end;k++)
   {
     // the 16 words: constants, except the window
@@ -246,8 +298,12 @@ __device__ static void search_cuda_fast_loop(const u32_t *tail,u64_t first,u64_t
     // rounds NK..75
 #pragma unroll
     for(int t = NK;t < 76;t++)
-      SHA1_ROUND(t);
+      SHA1_ROUND_WINDOW(t);
+#ifdef CUDA_OPT_D
+    if((a & m2) == t2) // hash[4] & mask == 0
+#else
     if(((h4 + ROTATE(a,30)) & mask) == 0u) // hash[4]
+#endif
     {
       u32_t idx = atomicAdd(&storage[0],1u);
       if(idx < CUDA_MAX_HITS)
@@ -270,7 +326,7 @@ __device__ static void search_cuda_fast_loop(const u32_t *tail,u64_t first,u64_t
   }
 }
 
-extern "C" __global__ __launch_bounds__(RECOMENDED_CUDA_BLOCK_SIZE,1)
+extern "C" __global__ __launch_bounds__(RECOMENDED_CUDA_BLOCK_SIZE,CUDA_MIN_BLOCKS)
 void search_cuda_fast_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t *storage)
 {
   u64_t n = (u64_t)threadIdx.x + (u64_t)blockDim.x * (u64_t)blockIdx.x;
@@ -317,3 +373,5 @@ void search_cuda_fast_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t *sto
 #undef T
 #undef C
 #undef ROTATE
+#undef FAST_CONST_WORD
+#undef FAST_D_TERM

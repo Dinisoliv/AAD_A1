@@ -106,8 +106,13 @@ static int search_cuda(const search_job_t *job,u64_t first,u64_t count,u64_t *hi
   }
   // 3. reset the hit counter
   storage = (u32_t *)search_cuda_cd.host_data[0];
+#ifdef CUDA_OPT_E
+  // E: clear only the hit counter (4 bytes) instead of copying the whole storage
+  CU_CALL( cuMemsetD32Async , (search_cuda_cd.device_data[0],0u,1u,search_cuda_cd.cu_stream) );
+#else
   storage[0] = 0u;
   host_to_device_copy(&search_cuda_cd,0);
+#endif
   // 4. launch: one thread per CUDA_PER_THREAD counters, rounded up to whole blocks
   n_threads = (count + per_thread - 1u) / per_thread;
   search_cuda_cd.block_dim_x = (u32_t)RECOMENDED_CUDA_BLOCK_SIZE;
@@ -119,7 +124,17 @@ static int search_cuda(const search_job_t *job,u64_t first,u64_t count,u64_t *hi
   search_cuda_cd.arg[3] = &search_cuda_cd.device_data[0];
   launch_kernel(&search_cuda_cd); // waits for the kernel
   // 5. the hits (in any order)
+#ifdef CUDA_OPT_E
+  // E: read the hit counter first, then only the hits that were stored (usually none)
+  CU_CALL( cuMemcpyDtoH , ((void *)storage,search_cuda_cd.device_data[0],sizeof(u32_t)) );
+  if(storage[0] > 0u)
+  {
+    u32_t stored = (storage[0] < (u32_t)CUDA_MAX_HITS) ? storage[0] : (u32_t)CUDA_MAX_HITS;
+    CU_CALL( cuMemcpyDtoH , ((void *)&storage[1],search_cuda_cd.device_data[0] + sizeof(u32_t),2u * stored * sizeof(u32_t)) );
+  }
+#else
   device_to_host_copy(&search_cuda_cd,0);
+#endif
   int n = (int)storage[0];
   for(int i = 0;i < n && i < max_hits && i < CUDA_MAX_HITS;i++)
     hits[i] = (u64_t)storage[1 + 2 * i] | ((u64_t)storage[2 + 2 * i] << 32);
