@@ -191,6 +191,129 @@ static int prepare_pdf(const char *file_name,int zero_bits,file_buf_t *f,search_
 
 
 //
+// PNG (Group 2): a tEXt chunk with keyword "counter" and a decimal text, inserted just before the IEND chunk
+//
+//   ...IDAT | len "tEXt" "counter\0" F*'0' 12 digits CRC | 0 "IEND" CRC
+//   a PNG is a signature + chunks (4-byte big-endian data length, 4-byte type, data, 4-byte CRC of type + data);
+//   decoders ignore tEXt chunks, so the image does not change; the CRC is recomputed on every attempt (J1)
+//   nonce: the last 12 digits (radix 10, base '0'), like the teacher's example_frame_001_final.png
+//
+// PNA: F (0..63 extra leading '0's in the text) is the smallest value that puts digits + CRC + IEND + padding in ONE
+//      tail chunk (digit start q = offset % 64; one chunk needs q + 12 + 4 + 12 + 9 <= 64, i.e. q <= 27);
+//      the text stays a plain decimal number; F = 0 gives exactly the teacher's layout
+// PNB: if the chunk before IEND already is a "counter" tEXt chunk with >= 12 digits (the teacher's _final.png, or one
+//      of ours), it is reused in place and nothing is inserted (the last 12 digits are the nonce)
+//
+
+#define PNG_DIGITS 12
+
+__attribute__((unused))
+static u32_t png_get_u32(const u08_t *p)
+{
+  return ((u32_t)p[0] << 24) | ((u32_t)p[1] << 16) | ((u32_t)p[2] << 8) | (u32_t)p[3];
+}
+
+__attribute__((unused))
+static void png_put_u32(u08_t *p,u32_t v)
+{
+  p[0] = (u08_t)(v >> 24);
+  p[1] = (u08_t)(v >> 16);
+  p[2] = (u08_t)(v >>  8);
+  p[3] = (u08_t)v;
+}
+
+// png_setup(): f already loaded; filler < 0 chooses F automatically (PNA), filler >= 0 forces it (used by the tests)
+// on success the file buffer holds the PNG with the tEXt chunk and the job is ready; returns 0 or -1 (f->data kept)
+__attribute__((unused))
+static int png_setup(const char *file_name,int zero_bits,int filler,file_buf_t *f,search_job_t *job)
+{
+  static const u08_t signature[8] = { 0x89,'P','N','G','\r','\n',0x1A,'\n' };
+  static const char keyword[] = "counter"; // + the '\0' separator = 8 bytes
+  long p = 8,prev = -1,iend = -1,type_pos,crc_pos,digits;
+  u08_t base[PNG_DIGITS];
+
+  // 1. walk the chunks: remember the last one before IEND, and IEND itself (it must be the last chunk, empty)
+  if(f->size < 8 + 12 || memcmp(f->data,signature,8) != 0)
+  {
+    fprintf(stderr,"png_setup(\"%s\"): not a PNG file\n",file_name);
+    return -1;
+  }
+  while(p + 12 <= f->size)
+  {
+    long len = (long)png_get_u32(&f->data[p]);
+    if(len > f->size - p - 12)
+      break; // chunk does not fit: bad file
+    if(memcmp(&f->data[p + 4],"IEND",4) == 0)
+    {
+      if(len == 0 && p + 12 == f->size)
+        iend = p;
+      break;
+    }
+    prev = p;
+    p += 12 + len;
+  }
+  if(iend < 0)
+  {
+    fprintf(stderr,"png_setup(\"%s\"): bad chunk structure (IEND missing, not empty or not last)\n",file_name);
+    return -1;
+  }
+  // 2. PNB: reuse an existing "counter" tEXt chunk just before IEND
+  digits = -1;
+  if(prev >= 0 && memcmp(&f->data[prev + 4],"tEXt",4) == 0)
+  {
+    long len = (long)png_get_u32(&f->data[prev]),text = prev + 8 + (long)sizeof(keyword);
+    int ok = (len >= (long)sizeof(keyword) + PNG_DIGITS && memcmp(&f->data[prev + 8],keyword,sizeof(keyword)) == 0);
+    for(long i = text;ok && i < prev + 8 + len;i++)
+      ok = (f->data[i] >= '0' && f->data[i] <= '9');
+    if(ok)
+    {
+      type_pos = prev + 4;
+      crc_pos = prev + 8 + len;
+      digits = crc_pos - PNG_DIGITS;
+    }
+  }
+  // 3. PNA: insert a new chunk before IEND
+  if(digits < 0)
+  {
+    if(filler < 0)
+      for(filler = 0;(iend + 8 + (long)sizeof(keyword) + filler) % 64 > 27;filler++)
+        ;
+    long len = (long)sizeof(keyword) + filler + PNG_DIGITS;
+    if(file_insert(f,iend,12 + len) != 0)
+      return -1;
+    png_put_u32(&f->data[iend],(u32_t)len);
+    memcpy(&f->data[iend + 4],"tEXt",4);
+    memcpy(&f->data[iend + 8],keyword,sizeof(keyword)); // includes the '\0' separator
+    memset(&f->data[iend + 8 + sizeof(keyword)],'0',(size_t)(filler + PNG_DIGITS));
+    type_pos = iend + 4;
+    crc_pos = iend + 8 + len;
+    digits = crc_pos - PNG_DIGITS;
+    png_put_u32(&f->data[crc_pos],compute_png_crc((const char *)&f->data[type_pos],(int)(crc_pos - type_pos)));
+  }
+  // 4. the job: 12 decimal digits + the chunk CRC
+  memset(base,'0',sizeof(base));
+  if(build_job(f,digits,job) != 0 || job_set_nonce(job,PNG_DIGITS,10,base,zero_bits) != 0 ||
+     job_enable_crc(f,type_pos,crc_pos,job) != 0)
+    return -1;
+  return 0;
+}
+
+__attribute__((unused))
+static int prepare_png(const char *file_name,int zero_bits,file_buf_t *f,search_job_t *job)
+{
+  if(load_file(file_name,f) != 0)
+    return -1;
+  if(png_setup(file_name,zero_bits,-1,f,job) != 0)
+  {
+    free(f->data);
+    f->data = NULL;
+    return -1;
+  }
+  return 0;
+}
+
+
+//
 // prepare_file(): choose the front-end from the file extension (Group 1/2 add their formats here)
 //
 
@@ -203,7 +326,9 @@ static int prepare_file(const char *file_name,int zero_bits,file_buf_t *f,search
     return prepare_ppm(file_name,zero_bits,f,job);
   if(ext != NULL && strcmp(ext,".pdf") == 0)
     return prepare_pdf(file_name,zero_bits,f,job);
-  fprintf(stderr,"prepare_file(\"%s\"): unsupported file type (supported so far: .ppm, .pdf)\n",file_name);
+  if(ext != NULL && strcmp(ext,".png") == 0)
+    return prepare_png(file_name,zero_bits,f,job);
+  fprintf(stderr,"prepare_file(\"%s\"): unsupported file type (supported so far: .ppm, .pdf, .png)\n",file_name);
   return -1;
 }
 

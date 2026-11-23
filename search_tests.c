@@ -10,6 +10,8 @@
 //   4. teacher       PDF template + counter 004051364713 = the teacher's final PDF; PNG tEXt CRC recomputed exactly
 //   5. PPM front-end 1-chunk and 2-chunk nonce sizing, bad files rejected
 //   5b. PDF front-end comment inserted before startxref reproduces the teacher's final PDF; template reused; filler alignment
+//   5c. PNG front-end "counter" tEXt chunk before IEND: 1 tail chunk, good CRCs, reproduces the teacher's final PNG; chunk reused;
+//                    per-digit CRC tables (J2) = byte-by-byte CRC
 //   6. engines (R1)  every engine in aad_engines.h finds EXACTLY the same hits as the scalar engine,
 //                    (in any order: SIMD lanes and GPU threads report hits out of order),
 //                    and every scalar hit is checked with a full SHA1 of the modified file
@@ -323,7 +325,7 @@ static void test_teacher_png(void)
   sha1_to_hex(hash,hex);
   check(memcmp(tail,job.tail,sizeof(tail)) == 0 && strcmp(hex,"45f68fdc554bebbe4543626b790ddab100000000") == 0,
         "PNG: rewriting the tEXt text recomputes exactly its CRC; hash stays 45f68fdc554bebbe4543626b790ddab100000000");
-  check(odometer_agrees(&job,value - 1000u,2000),"PNG odometer + CRC = divisions + CRC (radix 256)");
+  check(job.crc_fast == 0 && odometer_agrees(&job,value - 1000u,2000),"PNG odometer + CRC = divisions + CRC (radix 256: 8 * 256 > 256 table entries, byte-by-byte CRC)");
   free(f.data);
 }
 
@@ -463,6 +465,137 @@ static void test_pdf_front_end(void)
 
 
 //
+// 5c. PNG front-end (Group 2)
+//
+
+// png_chunks_ok(): signature, every chunk fits, every CRC is good, last chunk is an empty IEND (what parse_png checks)
+static int png_chunks_ok(const file_buf_t *f)
+{
+  long p = 8;
+  if(f->size < 20 || memcmp(f->data,"\x89PNG\r\n\x1a\n",8) != 0)
+    return 0;
+  while(p + 12 <= f->size)
+  {
+    long len = (long)png_get_u32(&f->data[p]);
+    if(len > f->size - p - 12 || png_get_u32(&f->data[p + 8 + len]) != compute_png_crc((const char *)&f->data[p + 4],(int)(len + 4)))
+      return 0;
+    if(memcmp(&f->data[p + 4],"IEND",4) == 0)
+      return len == 0 && p + 12 == f->size;
+    p += 12 + len;
+  }
+  return 0;
+}
+
+// crc_tables_agree(): J2 per-digit CRC tables give exactly the same tail (CRC bytes included) as the byte-by-byte loop
+static int crc_tables_agree(const search_job_t *job,u64_t start,int steps)
+{
+  static search_job_t slow;
+  u32_t t1[MAX_TAIL_CHUNKS * 16],t2[MAX_TAIL_CHUNKS * 16];
+
+  slow = *job;
+  slow.crc_fast = 0;
+  for(int s = 0;s < steps;s++)
+  {
+    u64_t counter = start + (u64_t)s * 7919u; // big steps: every digit position changes many times
+    memcpy(t1,job->tail,sizeof(t1));
+    memcpy(t2,job->tail,sizeof(t2));
+    write_nonce(job,t1,counter);
+    write_nonce(&slow,t2,counter);
+    if(memcmp(t1,t2,sizeof(t1)) != 0)
+      return 0;
+  }
+  return job->crc_fast == 1;
+}
+
+static void test_png_front_end(void)
+{
+  static const char tmp_png[] = "/tmp/aad_search_tests.png";
+  file_buf_t f,orig,fin;
+  search_job_t job;
+  u32_t tail[MAX_TAIL_CHUNKS * 16],h1[5],h2[5];
+  char hex[41];
+
+  section("5c. PNG front-end");
+  if(load_file("examples/example_frame_001_original.png",&orig) != 0 || load_file("examples/example_frame_001_final.png",&fin) != 0)
+  {
+    check(0,"cannot load the example PNGs");
+    return;
+  }
+  // the teacher's original: a new chunk before IEND, filler '0's for 1 tail chunk, good CRCs for any counter
+  if(prepare_png("examples/example_frame_001_original.png",32,&f,&job) == 0)
+  {
+    long digits = job.tail_file_offset + job.nonce_pos,iend = orig.size - 12;
+    int filler = (int)(digits - iend - 16);
+    check(job.n_tail_chunks == 1 && job.nonce_len == 12 && job.radix == 10 && digits % 64 <= 27 && filler >= 0 &&
+          f.size == orig.size + 12 + 8 + filler + 12 && memcmp(f.data,orig.data,(size_t)iend) == 0 &&
+          memcmp(&f.data[iend + 4],"tEXtcounter",12) == 0 && memcmp(&f.data[f.size - 12],&orig.data[iend],12) == 0,
+          "original PNG: \"counter\" tEXt chunk inserted before IEND, digits aligned for 1 tail chunk, rest unchanged");
+    memcpy(tail,job.tail,sizeof(tail));
+    write_nonce(&job,tail,987654321u);
+    job_hash(&job,tail,h1);
+    apply_counter(&job,987654321u,&f);
+    sha1_buffer(f.data,f.size,h2);
+    check(png_chunks_ok(&f) && memcmp(&f.data[digits],"000987654321",12) == 0 && memcmp(h1,h2,sizeof(h1)) == 0,
+          "original PNG + counter 987654321: every chunk CRC good; midstate + tail = full SHA1 of the modified file");
+    check(odometer_agrees(&job,999999990000ull,20000),"PNG odometer + CRC = divisions + CRC (radix 10, wrap-around)");
+    check(crc_tables_agree(&job,0u,100000),"PNG CRC per-digit tables (J2) = byte-by-byte CRC, 100000 counters");
+    free(f.data);
+  }
+  else
+    check(0,"prepare_png on the original PNG");
+  // forced F = 0: exactly the teacher's layout, so counter 57645419 rebuilds the teacher's final PNG
+  f.size = orig.size;
+  f.data = (u08_t *)malloc((size_t)orig.size + FILE_EXTRA_BYTES);
+  memcpy(f.data,orig.data,(size_t)orig.size);
+  if(png_setup("original",32,0,&f,&job) == 0)
+  {
+    apply_counter(&job,57645419u,&f);
+    check(f.size == fin.size && memcmp(f.data,fin.data,(size_t)f.size) == 0,
+          "original PNG without filler + counter 000057645419 = example_frame_001_final.png byte by byte");
+  }
+  else
+    check(0,"png_setup with filler 0");
+  free(f.data);
+  // the teacher's final PNG: the existing chunk is reused, and its current digits give the teacher's hash
+  if(prepare_png("examples/example_frame_001_final.png",32,&f,&job) == 0)
+  {
+    memcpy(tail,job.tail,sizeof(tail));
+    write_nonce(&job,tail,57645419u);
+    job_hash(&job,tail,h1);
+    sha1_to_hex(h1,hex);
+    check(f.size == fin.size && memcmp(tail,job.tail,sizeof(tail)) == 0 && strcmp(hex,"45f68fdc554bebbe4543626b790ddab100000000") == 0,
+          "final PNG: existing \"counter\" chunk reused (size unchanged); counter 57645419 gives the teacher's hash");
+    // J2 general case: a nonce with constant CRC-covered bytes AFTER it (the first 6 of the 12 digits)
+    search_job_t six;
+    u08_t base6[6] = { '0','0','0','0','0','0' };
+    long digits = job.tail_file_offset + job.nonce_pos,crc_at = job.tail_file_offset + job.crc_pos;
+    if(build_job(&f,digits,&six) == 0 && job_set_nonce(&six,6,10,base6,32) == 0 && job_enable_crc(&f,digits - 12,crc_at,&six) == 0)
+      check(crc_tables_agree(&six,0u,2000),"PNG CRC tables (J2) with constant bytes between the nonce and the CRC = byte-by-byte CRC");
+    else
+      check(0,"6-digit PNG job");
+    free(f.data);
+  }
+  else
+    check(0,"prepare_png on the final PNG");
+  // bad files must be rejected
+  FILE *saved = stderr,*null = fopen("/dev/null","w");
+  if(null != NULL)
+    stderr = null;
+  int rejected = (prepare_png("examples/example_frame_001.ppm",32,&f,&job) != 0);
+  rejected = rejected && write_bytes(tmp_png,orig.data,orig.size - 6) == 0 && prepare_png(tmp_png,32,&f,&job) != 0; // truncated IEND
+  if(null != NULL)
+  {
+    stderr = saved;
+    fclose(null);
+  }
+  unlink(tmp_png);
+  check(rejected,"rejects a PPM and a truncated PNG");
+  free(orig.data);
+  free(fin.data);
+}
+
+
+//
 // 6. engines (R1)
 //
 
@@ -544,6 +677,7 @@ static void test_engines(void)
   test_engines_on("examples/example_frame_001.ppm");
   test_engines_on(small_ppm);
   test_engines_on("examples/deti_4_2_37_original.pdf");
+  test_engines_on("examples/example_frame_001_original.png");
   if(N_ENGINES == 1)
     printf("  (only the scalar engine is registered: add engines to aad_engines.h and they are compared here automatically)\n");
 }
@@ -564,6 +698,7 @@ int main(void)
   test_teacher_png();
   test_ppm_front_end();
   test_pdf_front_end();
+  test_png_front_end();
   test_engines();
   unlink(small_ppm);
   if(n_failed == 0)

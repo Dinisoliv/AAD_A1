@@ -253,6 +253,49 @@ static void job_hash(const search_job_t *job,const u32_t *tail,u32_t hash[5])
 
 
 //
+// J2 (Group 2): job_prepare_crc_digits() --- build crc_const and crc_digit[] (see update_tail_crc()), once per job
+//
+//   the CRC register update r' = T[(r ^ b) & 0xFF] ^ (r >> 8) is linear in (r, b) (T[x ^ y] = T[x] ^ T[y]), so the raw
+//   CRC of the covered bytes = (CRC with every nonce byte = 0) ^ (one term per nonce byte, computed from a zero register
+//   with all the other bytes 0); a byte at tail offset p is followed by crc_pos - p - 1 more bytes
+//   only used when the whole nonce is covered by the CRC and the tables fit (nonce_len * radix <= MAX_CRC_DIGIT_TABLE);
+//   it is called by job_set_nonce() and job_enable_crc(), and does nothing until both were called
+//
+
+__attribute__((unused))
+static u32_t crc_zero_bytes(u32_t r,int n) // n more zero bytes
+{
+  while(n-- > 0)
+    r = png_crc_table[r & 0xFFu] ^ (r >> 8);
+  return r;
+}
+
+__attribute__((unused))
+static void job_prepare_crc_digits(search_job_t *job)
+{
+  u32_t r;
+
+  job->crc_fast = 0;
+  if(job->crc_pos < 0 || job->nonce_len < 1 || job->crc_from > job->nonce_pos ||
+     job->nonce_pos + job->nonce_len > job->crc_pos || job->nonce_len * job->radix > MAX_CRC_DIGIT_TABLE)
+    return; // the byte-by-byte loop handles every other case
+  // crc_const: the normal computation with every nonce byte replaced by 0
+  r = job->crc_init;
+  for(int p = job->crc_from;p < job->crc_pos;p++)
+  {
+    u32_t b = (p >= job->nonce_pos && p < job->nonce_pos + job->nonce_len) ? 0u : tail_get_byte(job->tail,p);
+    r = png_crc_table[(r ^ b) & 0xFFu] ^ (r >> 8);
+  }
+  job->crc_const = r ^ 0xFFFFFFFFu;
+  // crc_digit[i * radix + d]: byte nonce_base[i] + d alone, from a zero register, then the bytes after it as zeros
+  for(int i = 0;i < job->nonce_len;i++)
+    for(int d = 0;d < job->radix;d++)
+      job->crc_digit[i * job->radix + d] = crc_zero_bytes(png_crc_table[(job->nonce_base[i] + d) & 0xFFu],job->crc_pos - (job->nonce_pos + i) - 1);
+  job->crc_fast = 1;
+}
+
+
+//
 // step 4: job_set_nonce() --- describe the nonce that starts at the offset given to build_job()
 //
 //   nonce_len digits in base radix; nonce byte i = nonce_base[i] + digit i; hit = zero_bits trailing zero bits
@@ -283,6 +326,7 @@ static int job_set_nonce(search_job_t *job,int nonce_len,int radix,const u08_t *
   for(int i = 0;i < nonce_len;i++)
     job->nonce_base[i] = nonce_base[i];
   job->zero_bits = zero_bits;
+  job_prepare_crc_digits(job); // J2 (only if job_enable_crc() was already called)
   return 0;
 }
 
@@ -291,7 +335,8 @@ static int job_set_nonce(search_job_t *job,int nonce_len,int radix,const u08_t *
 // step 4: job_enable_crc() (J1) --- the 4 bytes at file offset crc_offset hold the CRC of the bytes [cover_start, crc_offset)
 //
 //   for a PNG chunk: cover_start = offset of the 4-byte chunk type, crc_offset = offset just after the chunk data
-//   the CRC must be inside the tail; if its coverage starts before the tail, that part is computed here ONCE
+//   the CRC must be inside the tail; the covered bytes before the first nonce byte are computed here ONCE
+//   (call it after build_job(): it needs nonce_pos)
 //
 
 __attribute__((unused))
@@ -304,17 +349,23 @@ static int job_enable_crc(const file_buf_t *f,long cover_start,long crc_offset,s
     fprintf(stderr,"job_enable_crc: the CRC must be inside the tail\n");
     return -1;
   }
+  // the bytes before the first nonce byte never change (build_job() set nonce_pos), so the CRC of the covered bytes
+  // before it is computed here ONCE (like the midstate, but for the CRC); every attempt continues from there
+  long fixed_end = start + job->nonce_pos;
+  if(fixed_end > crc_offset)
+    fixed_end = crc_offset;
   job->crc_pos = (int)(crc_offset - start);
-  if(cover_start >= start)
-  { // everything the CRC covers is inside the tail
+  if(cover_start >= fixed_end)
+  { // the CRC coverage starts after the fixed bytes
     job->crc_from = (int)(cover_start - start);
     job->crc_init = 0xFFFFFFFFu;
   }
   else
-  { // part of it is before the tail and never changes: precompute it (like the midstate, but for the CRC)
-    job->crc_from = 0;
-    job->crc_init = update_png_crc(0xFFFFFFFFu,(const char *)&f->data[cover_start],(int)(start - cover_start));
+  {
+    job->crc_from = (int)(fixed_end - start);
+    job->crc_init = update_png_crc(0xFFFFFFFFu,(const char *)&f->data[cover_start],(int)(fixed_end - cover_start));
   }
+  job_prepare_crc_digits(job); // J2 (only if job_set_nonce() was already called)
   return 0;
 }
 
