@@ -108,6 +108,8 @@ static int search_cuda(const search_job_t *job,u64_t first,u64_t count,u64_t *hi
   storage = (u32_t *)search_cuda_cd.host_data[0];
 #ifdef CUDA_OPT_E
   // E: clear only the hit counter (4 bytes) instead of copying the whole storage
+  (void)host_to_device_copy; // the teacher's copy functions are not used with E (and -Werror rejects unused functions)
+  (void)device_to_host_copy;
   CU_CALL( cuMemsetD32Async , (search_cuda_cd.device_data[0],0u,1u,search_cuda_cd.cu_stream) );
 #else
   storage[0] = 0u;
