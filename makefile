@@ -132,18 +132,18 @@ cuda_blocks:
 	done; done; rm -f search_cuda_kernel.cubin cuda_tune
 
 # step 7, experiments: make cuda_variants [VARIANT_SECONDS=10]
-#   rebuilds the kernel, search_tests and cuda_tune for every variant (CUDA_VFLAGS, see aad_search_cuda_kernel.cu),
+#   rebuilds the kernel, search_tests and cuda_tune for every variant of B and D (CUDA_VFLAGS, see
+#   aad_search_cuda_kernel.cu; BD = both, the default),
 #   checks it (search_tests: same hits as scalar) and prints one cuda_tune quick line;
 #   base is measured first and last, so the difference between the two shows the drift (GPU getting warmer)
 #   only for this experiment: at the end the files are removed, so the next make rebuilds the normal programs
-CUDA_VARIANTS   = base B D E J7 J8 BDE base
+CUDA_VARIANTS   = base B D BD base
 VARIANT_SECONDS = 10
 
 cuda_variants:
 	for v in $(CUDA_VARIANTS); do \
 	  case $$v in \
-	    base) f="" ;; B) f="-DCUDA_OPT_B" ;; D) f="-DCUDA_OPT_D" ;; E) f="-DCUDA_OPT_E" ;; \
-	    J7) f="-DCUDA_MIN_BLOCKS=7" ;; J8) f="-DCUDA_MIN_BLOCKS=8" ;; BDE) f="-DCUDA_OPT_B -DCUDA_OPT_D -DCUDA_OPT_E" ;; \
+	    base) f="-DCUDA_OPT_B=0 -DCUDA_OPT_D=0" ;; B) f="-DCUDA_OPT_D=0" ;; D) f="-DCUDA_OPT_B=0" ;; BD) f="" ;; \
 	    *) echo "unknown variant $$v"; exit 1 ;; \
 	  esac; \
 	  rm -f search_cuda_kernel.cubin cuda_tune search_tests; \

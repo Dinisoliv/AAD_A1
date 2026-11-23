@@ -137,17 +137,21 @@ void search_cuda_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t *storage)
   while(0)
 
 //
-// step 7 experiments (all off by default; make cuda_variants measures each one):
-//   CUDA_OPT_B       message schedule: XOR first the words that are constant in the thread (the compiler can then
-//                    compute that part once, outside the loop)
-//   CUDA_OPT_D       hit test without the addition: (h4 + ROTATE(a,30)) & mask == 0  <=>  (a & m2) == t2, with m2 and
-//                    t2 computed once (mask and target rotated by 2)
-//   CUDA_MIN_BLOCKS  __launch_bounds__(block size, N) of the fast kernel: at least N blocks per SM (fewer registers)
-//   (CUDA_OPT_E is in aad_engine_cuda.h: the host copies the hits back only when there are any)
+// step 7, two small savings in the window loop (both on; make cuda_variants measures them; -DCUDA_OPT_B=0 or
+// -DCUDA_OPT_D=0 switches one off). RTX 4090, 3 x 60 s: 2.466e12 -> 2.508e12 attempts/min (+1.7%), attempts/J +2.3%
+//   CUDA_OPT_B  message schedule: XOR first the words that are constant in the thread, so the compiler computes that
+//               part once, outside the loop (+1.3..1.6% alone)
+//   CUDA_OPT_D  hit test without the addition: (h4 + ROTATE(a,30)) & mask == 0  <=>  (a & m2) == t2, with m2 and t2
+//               computed once (mask and target rotated by 2) (+0.2..0.7% alone, within the noise)
+//   tried and dropped (no gain): copying back only the hits that exist (E), and __launch_bounds__ with 7 or 8 blocks
+//   per SM (J): 7 blocks = same speed, 8 blocks = 64 registers with spills, -2.6%
 //
 
-#ifndef CUDA_MIN_BLOCKS
-# define CUDA_MIN_BLOCKS 1
+#ifndef CUDA_OPT_B
+# define CUDA_OPT_B 1
+#endif
+#ifndef CUDA_OPT_D
+# define CUDA_OPT_D 1
 #endif
 
 // B: w[t] = ROTATE(w[t-3] ^ w[t-8] ^ w[t-14] ^ w[t-16],1), the words that are constant in this thread first
@@ -166,7 +170,7 @@ void search_cuda_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t *storage)
     w[(t) & 15] = ROTATE(cst ^ var,1);                                                       \
   }                                                                                          \
   while(0)
-#ifdef CUDA_OPT_B
+#if CUDA_OPT_B
 # define SHA1_D_WINDOW(t)  SHA1_D_FAST(t)
 #else
 # define SHA1_D_WINDOW(t)  SHA1_D(t)
@@ -275,7 +279,7 @@ __device__ static void search_cuda_fast_loop(const u32_t *tail,u64_t first,u64_t
     SHA1_S(SHA1_F1,t,SHA1_K1);
   }
   const u32_t a0 = a,b0 = b,c0 = c,d0 = d,e0 = e,h4 = c_job.midstate[4];
-#ifdef CUDA_OPT_D
+#if CUDA_OPT_D
   // (h4 + r) & mask == 0  <=>  r & mask == (0 - h4) & mask (mask = low bits), and r = ROTATE(a,30): rotate both by 2
   const u32_t tg = (0u - h4) & mask,m2 = ROTATE(mask,2),t2 = ROTATE(tg,2);
 #else
@@ -299,7 +303,7 @@ __device__ static void search_cuda_fast_loop(const u32_t *tail,u64_t first,u64_t
 #pragma unroll
     for(int t = NK;t < 76;t++)
       SHA1_ROUND_WINDOW(t);
-#ifdef CUDA_OPT_D
+#if CUDA_OPT_D
     if((a & m2) == t2) // hash[4] & mask == 0
 #else
     if(((h4 + ROTATE(a,30)) & mask) == 0u) // hash[4]
@@ -326,7 +330,7 @@ __device__ static void search_cuda_fast_loop(const u32_t *tail,u64_t first,u64_t
   }
 }
 
-extern "C" __global__ __launch_bounds__(RECOMENDED_CUDA_BLOCK_SIZE,CUDA_MIN_BLOCKS)
+extern "C" __global__ __launch_bounds__(RECOMENDED_CUDA_BLOCK_SIZE,1)
 void search_cuda_fast_kernel(u64_t first,u64_t count,u32_t per_thread,u32_t *storage)
 {
   u64_t n = (u64_t)threadIdx.x + (u64_t)blockDim.x * (u64_t)blockIdx.x;
