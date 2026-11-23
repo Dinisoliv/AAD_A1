@@ -1,0 +1,16 @@
+benchmark: engine cuda, examples/example_frame_001.ppm (1 tail chunk), 3 x 60 s after 1 s warm-up
+attempts/min:   2.501e+12  (median of 3)
+GPU energy:     409.0 W, 1.019e+08 attempts/J  (whole GPU board, NVML)
+CPU+GPU energy: 410.1 W, 1.016e+08 attempts/J
+benchmark: engine cuda, examples/deti_4_2_37_original.pdf (1 tail chunk), 3 x 60 s after 1 s warm-up
+attempts/min:   2.443e+12  (median of 3)
+GPU energy:     397.8 W, 1.024e+08 attempts/J  (whole GPU board, NVML)
+CPU+GPU energy: 398.9 W, 1.021e+08 attempts/J
+benchmark: engine cuda, examples/example_frame_001_original.png (1 tail chunk), 3 x 60 s after 1 s warm-up
+attempts/min:   2.206e+12  (median of 3)
+GPU energy:     396.7 W, 9.267e+07 attempts/J  (whole GPU board, NVML)
+CPU+GPU energy: 397.9 W, 9.239e+07 attempts/J
+benchmark: engine cuda, examples/example_frame_001.ppm.gz (1 tail chunk), 3 x 60 s after 1 s warm-up
+attempts/min:   2.354e+12  (median of 3)
+GPU energy:     394.7 W, 9.936e+07 attempts/J  (whole GPU board, NVML)
+CPU+GPU energy: 395.8 W, 9.907e+07 attempts/J
