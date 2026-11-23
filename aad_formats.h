@@ -3,7 +3,7 @@
 //
 // step 5 (common part): a minimal PPM front-end, so the scalar engine can be tested on a real file (L1)
 // Group 1 adds: PDF (comment before "startxref", prepare_pdf below), PPM improvements
-// Group 2 adds: PNG (tEXt chunk + job_enable_crc()), the extra file type
+// Group 2 adds: PNG (tEXt chunk + job_enable_crc()), the extra file type: GZIP (empty extra member, nonce in its comment)
 //
 // requires: aad_search.h, aad_file_core.h, <string.h>
 //
@@ -191,6 +191,205 @@ static int prepare_pdf(const char *file_name,int zero_bits,file_buf_t *f,search_
 
 
 //
+// PNG (Group 2): a tEXt chunk with keyword "counter" and a decimal text, inserted just before the IEND chunk
+//
+//   ...IDAT | len "tEXt" "counter\0" F*'0' 12 digits CRC | 0 "IEND" CRC
+//   a PNG is a signature + chunks (4-byte big-endian data length, 4-byte type, data, 4-byte CRC of type + data);
+//   decoders ignore tEXt chunks, so the image does not change; the CRC is recomputed on every attempt (J1)
+//   nonce: the last 12 digits (radix 10, base '0'), like the teacher's example_frame_001_final.png
+//
+// PNA: F (0..63 extra leading '0's in the text) is the smallest value that puts digits + CRC + IEND + padding in ONE
+//      tail chunk (digit start q = offset % 64; one chunk needs q + 12 + 4 + 12 + 9 <= 64, i.e. q <= 27);
+//      the text stays a plain decimal number; F = 0 gives exactly the teacher's layout
+// PNB: if the chunk before IEND already is a "counter" tEXt chunk with >= 12 digits (the teacher's _final.png, or one
+//      of ours), it is reused in place and nothing is inserted (the last 12 digits are the nonce)
+//
+
+#define PNG_DIGITS 12
+
+__attribute__((unused))
+static u32_t png_get_u32(const u08_t *p)
+{
+  return ((u32_t)p[0] << 24) | ((u32_t)p[1] << 16) | ((u32_t)p[2] << 8) | (u32_t)p[3];
+}
+
+__attribute__((unused))
+static void png_put_u32(u08_t *p,u32_t v)
+{
+  p[0] = (u08_t)(v >> 24);
+  p[1] = (u08_t)(v >> 16);
+  p[2] = (u08_t)(v >>  8);
+  p[3] = (u08_t)v;
+}
+
+// png_setup(): f already loaded; filler < 0 chooses F automatically (PNA), filler >= 0 forces it (used by the tests)
+// on success the file buffer holds the PNG with the tEXt chunk and the job is ready; returns 0 or -1 (f->data kept)
+__attribute__((unused))
+static int png_setup(const char *file_name,int zero_bits,int filler,file_buf_t *f,search_job_t *job)
+{
+  static const u08_t signature[8] = { 0x89,'P','N','G','\r','\n',0x1A,'\n' };
+  static const char keyword[] = "counter"; // + the '\0' separator = 8 bytes
+  long p = 8,prev = -1,iend = -1,type_pos,crc_pos,digits;
+  u08_t base[PNG_DIGITS];
+
+  // 1. walk the chunks: remember the last one before IEND, and IEND itself (it must be the last chunk, empty)
+  if(f->size < 8 + 12 || memcmp(f->data,signature,8) != 0)
+  {
+    fprintf(stderr,"png_setup(\"%s\"): not a PNG file\n",file_name);
+    return -1;
+  }
+  while(p + 12 <= f->size)
+  {
+    long len = (long)png_get_u32(&f->data[p]);
+    if(len > f->size - p - 12)
+      break; // chunk does not fit: bad file
+    if(memcmp(&f->data[p + 4],"IEND",4) == 0)
+    {
+      if(len == 0 && p + 12 == f->size)
+        iend = p;
+      break;
+    }
+    prev = p;
+    p += 12 + len;
+  }
+  if(iend < 0)
+  {
+    fprintf(stderr,"png_setup(\"%s\"): bad chunk structure (IEND missing, not empty or not last)\n",file_name);
+    return -1;
+  }
+  // 2. PNB: reuse an existing "counter" tEXt chunk just before IEND
+  digits = -1;
+  if(prev >= 0 && memcmp(&f->data[prev + 4],"tEXt",4) == 0)
+  {
+    long len = (long)png_get_u32(&f->data[prev]),text = prev + 8 + (long)sizeof(keyword);
+    int ok = (len >= (long)sizeof(keyword) + PNG_DIGITS && memcmp(&f->data[prev + 8],keyword,sizeof(keyword)) == 0);
+    for(long i = text;ok && i < prev + 8 + len;i++)
+      ok = (f->data[i] >= '0' && f->data[i] <= '9');
+    if(ok)
+    {
+      type_pos = prev + 4;
+      crc_pos = prev + 8 + len;
+      digits = crc_pos - PNG_DIGITS;
+    }
+  }
+  // 3. PNA: insert a new chunk before IEND
+  if(digits < 0)
+  {
+    if(filler < 0)
+      for(filler = 0;(iend + 8 + (long)sizeof(keyword) + filler) % 64 > 27;filler++)
+        ;
+    long len = (long)sizeof(keyword) + filler + PNG_DIGITS;
+    if(file_insert(f,iend,12 + len) != 0)
+      return -1;
+    png_put_u32(&f->data[iend],(u32_t)len);
+    memcpy(&f->data[iend + 4],"tEXt",4);
+    memcpy(&f->data[iend + 8],keyword,sizeof(keyword)); // includes the '\0' separator
+    memset(&f->data[iend + 8 + sizeof(keyword)],'0',(size_t)(filler + PNG_DIGITS));
+    type_pos = iend + 4;
+    crc_pos = iend + 8 + len;
+    digits = crc_pos - PNG_DIGITS;
+    png_put_u32(&f->data[crc_pos],compute_png_crc((const char *)&f->data[type_pos],(int)(crc_pos - type_pos)));
+  }
+  // 4. the job: 12 decimal digits + the chunk CRC
+  memset(base,'0',sizeof(base));
+  if(build_job(f,digits,job) != 0 || job_set_nonce(job,PNG_DIGITS,10,base,zero_bits) != 0 ||
+     job_enable_crc(f,type_pos,crc_pos,job) != 0)
+    return -1;
+  return 0;
+}
+
+__attribute__((unused))
+static int prepare_png(const char *file_name,int zero_bits,file_buf_t *f,search_job_t *job)
+{
+  if(load_file(file_name,f) != 0)
+    return -1;
+  if(png_setup(file_name,zero_bits,-1,f,job) != 0)
+  {
+    free(f->data);
+    f->data = NULL;
+    return -1;
+  }
+  return 0;
+}
+
+
+//
+// GZIP (Group 2, extra file type): an EMPTY extra member at the end, whose header comment holds the nonce
+//
+//   [original member(s)] | 1f 8b 08 10 00000000 00 ff | F*'0' 12 digits \0 | 03 00 | 00000000 | 00000000
+//                          header: FLG = FCOMMENT,      comment (nonce)       empty    CRC32 of  size of
+//                          MTIME 0, XFL 0, OS 255                             deflate  no data   no data
+//   a gzip file may hold several members (RFC 1952); decompressors output them one after the other, so a member with
+//   no data changes nothing: zcat gives exactly the same bytes, and there is no CRC to update (the CRC of nothing is 0)
+//   nonce: the last 12 digits (radix 10, base '0'), like the PDF and PNG front-ends
+//   "03 00" is an empty final deflate block with fixed Huffman codes (what gzip itself writes for empty input)
+//
+// GZA: F (0..63 extra leading '0's) is the smallest value that puts digits + 11 fixed bytes + padding in ONE tail chunk
+//      (digit start q = offset % 64; one chunk needs q + 12 + 11 + 9 <= 64, i.e. q <= 32)
+// GZB: if the file already ends with such a member (our header, >= 12 digits, \0, 03 00, 8 zero bytes) it is reused
+//      in place and nothing is appended (the last 12 digits are the nonce)
+// GZC: only the magic bytes are checked here; search_tests checks the results with gzip -t and zcat
+//
+
+#define GZ_DIGITS 12
+
+__attribute__((unused))
+static int prepare_gzip(const char *file_name,int zero_bits,file_buf_t *f,search_job_t *job)
+{
+  static const u08_t header[10] = { 0x1F,0x8B,0x08,0x10,0,0,0,0,0,0xFF }; // our member: FLG = FCOMMENT, OS = unknown
+  static const u08_t trailer[11] = { 0,0x03,0,0,0,0,0,0,0,0,0 };         // end of comment, empty deflate, CRC32, size
+  long digits = -1;
+  u08_t base[GZ_DIGITS];
+
+  if(load_file(file_name,f) != 0)
+    return -1;
+  if(f->size < 18 || f->data[0] != 0x1F || f->data[1] != 0x8B || f->data[2] != 0x08)
+  {
+    fprintf(stderr,"prepare_gzip(\"%s\"): not a gzip file\n",file_name);
+    free(f->data);
+    f->data = NULL;
+    return -1;
+  }
+  // 1. GZB: reuse our member if the file already ends with it
+  if(f->size >= 10 + GZ_DIGITS + 11 && memcmp(&f->data[f->size - 11],trailer,11) == 0)
+  {
+    long p = f->size - 11; // one past the last digit
+    while(p > 0 && f->data[p - 1] >= '0' && f->data[p - 1] <= '9')
+      p--;
+    if(f->size - 11 - p >= GZ_DIGITS && p >= 10 && memcmp(&f->data[p - 10],header,10) == 0)
+      digits = f->size - 11 - GZ_DIGITS;
+  }
+  // 2. GZA: append a new member
+  if(digits < 0)
+  {
+    long start = f->size;
+    int filler = 0;
+    while((start + 10 + filler) % 64 > 32)
+      filler++;
+    if(file_insert(f,start,10 + filler + GZ_DIGITS + 11) != 0)
+    {
+      free(f->data);
+      f->data = NULL;
+      return -1;
+    }
+    memcpy(&f->data[start],header,10);
+    memset(&f->data[start + 10],'0',(size_t)(filler + GZ_DIGITS));
+    memcpy(&f->data[start + 10 + filler + GZ_DIGITS],trailer,11);
+    digits = start + 10 + filler;
+  }
+  // 3. the job: 12 decimal digits, no CRC
+  memset(base,'0',sizeof(base));
+  if(build_job(f,digits,job) != 0 || job_set_nonce(job,GZ_DIGITS,10,base,zero_bits) != 0)
+  {
+    free(f->data);
+    f->data = NULL;
+    return -1;
+  }
+  return 0;
+}
+
+
+//
 // prepare_file(): choose the front-end from the file extension (Group 1/2 add their formats here)
 //
 
@@ -203,7 +402,11 @@ static int prepare_file(const char *file_name,int zero_bits,file_buf_t *f,search
     return prepare_ppm(file_name,zero_bits,f,job);
   if(ext != NULL && strcmp(ext,".pdf") == 0)
     return prepare_pdf(file_name,zero_bits,f,job);
-  fprintf(stderr,"prepare_file(\"%s\"): unsupported file type (supported so far: .ppm, .pdf)\n",file_name);
+  if(ext != NULL && strcmp(ext,".png") == 0)
+    return prepare_png(file_name,zero_bits,f,job);
+  if(ext != NULL && (strcmp(ext,".gz") == 0 || strcmp(ext,".tgz") == 0))
+    return prepare_gzip(file_name,zero_bits,f,job);
+  fprintf(stderr,"prepare_file(\"%s\"): unsupported file type (supported so far: .ppm, .pdf, .png, .gz, .tgz)\n",file_name);
   return -1;
 }
 

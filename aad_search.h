@@ -47,6 +47,7 @@
 #define MAX_TAIL_CHUNKS 4  // 4 * 64 = 256 bytes: nonce + rest of the file + padding must fit here
 #define MAX_NONCE_LEN  64  // at most 64 nonce bytes (digits)
 #define CUDA_MAX_HITS 256  // hits stored per CUDA kernel launch (the teacher's cuda_data_t allows only 4 kernel arguments)
+#define MAX_CRC_DIGIT_TABLE 256 // J2: per-digit CRC tables only if nonce_len * radix <= 256 (PNG: 12 * 10 = 120)
 
 typedef struct
 {
@@ -67,6 +68,10 @@ typedef struct
   int crc_pos;                       // tail offset of the 4 CRC bytes (big-endian)
   int crc_from;                      // tail offset where the CRC computation continues
   u32_t crc_init;                    // raw CRC register value at crc_from (covers any CRC bytes before the tail)
+  // Group 2: per-digit CRC tables (J2, see update_tail_crc()); crc_fast == 0 means "use the byte-by-byte loop"
+  int crc_fast;                      // 1 if crc_digit[] is valid
+  u32_t crc_const;                   // final CRC when every nonce byte is 0 (constant bytes + crc_init + final xor)
+  u32_t crc_digit[MAX_CRC_DIGIT_TABLE]; // crc_digit[i * radix + d] = what digit d at nonce byte i XORs into the CRC
 }
 search_job_t;
 
@@ -120,14 +125,32 @@ AAD_HD u32_t hit_mask(int zero_bits)
 # define AAD_CRC_TABLE png_crc_table
 #endif
 
+//
+// J2 (Group 2): the CRC is linear over GF(2) (XOR), so with everything else fixed
+//   CRC(nonce) = crc_const ^ crc_digit[digit 0] ^ crc_digit[digit 1] ^ ... ^ crc_digit[digit nonce_len-1]
+// one table lookup per digit, all independent (no chain of dependent steps like the byte-by-byte loop);
+// the tables are built by job_prepare_crc_digits() (aad_file_core.h); otherwise the byte-by-byte loop is used
+//
+
 AAD_HD void update_tail_crc(const search_job_t *job,u32_t *tail)
 {
+  u32_t crc;
+
   if(job->crc_pos < 0)
     return;
-  u32_t crc = job->crc_init;
-  for(int p = job->crc_from;p < job->crc_pos;p++)
-    crc = AAD_CRC_TABLE[(crc ^ tail_get_byte(tail,p)) & 0xFFu] ^ (crc >> 8); // same formula as update_png_crc()
-  crc ^= 0xFFFFFFFFu;                                                       // final step of compute_png_crc()
+  if(job->crc_fast)
+  {
+    crc = job->crc_const;
+    for(int i = 0;i < job->nonce_len;i++)
+      crc ^= job->crc_digit[i * job->radix + (int)(tail_get_byte(tail,job->nonce_pos + i) - job->nonce_base[i])];
+  }
+  else
+  {
+    crc = job->crc_init;
+    for(int p = job->crc_from;p < job->crc_pos;p++)
+      crc = AAD_CRC_TABLE[(crc ^ tail_get_byte(tail,p)) & 0xFFu] ^ (crc >> 8); // same formula as update_png_crc()
+    crc ^= 0xFFFFFFFFu;                                                       // final step of compute_png_crc()
+  }
   tail_set_byte(tail,job->crc_pos + 0,crc >> 24);
   tail_set_byte(tail,job->crc_pos + 1,crc >> 16);
   tail_set_byte(tail,job->crc_pos + 2,crc >>  8);
@@ -159,9 +182,13 @@ AAD_HD void write_nonce(const search_job_t *job,u32_t *tail,u64_t counter)
 // add 1 to the last digit; if it reaches radix it becomes 0 and the carry moves to the previous digit
 // (when every digit was radix-1 all of them become 0: the counter wraps around)
 //
+// J3 (Group 2): with the per-digit CRC tables only the digits that changed touch the CRC:
+//   new CRC = old CRC ^ crc_digit[old digit] ^ crc_digit[new digit], for each changed digit (usually just the last one)
+//
 
 AAD_HD void next_nonce(const search_job_t *job,u32_t *tail)
 {
+  u32_t delta = 0u; // J3: XOR of the CRC changes
   for(int i = job->nonce_len - 1;i >= 0;i--)
   {
     int pos = job->nonce_pos + i;
@@ -169,11 +196,23 @@ AAD_HD void next_nonce(const search_job_t *job,u32_t *tail)
     if(digit < (u32_t)job->radix)
     {
       tail_set_byte(tail,pos,(u32_t)job->nonce_base[i] + digit);
+      if(job->crc_fast)
+        delta ^= job->crc_digit[i * job->radix + (int)digit - 1] ^ job->crc_digit[i * job->radix + (int)digit];
       break;                                              // no carry: done
     }
     tail_set_byte(tail,pos,(u32_t)job->nonce_base[i]);    // this digit wraps to 0, carry to the previous one
+    if(job->crc_fast)
+      delta ^= job->crc_digit[i * job->radix + job->radix - 1] ^ job->crc_digit[i * job->radix];
   }
-  update_tail_crc(job,tail);
+  if(job->crc_pos < 0)
+    return;
+  if(!job->crc_fast)
+  {
+    update_tail_crc(job,tail);
+    return;
+  }
+  for(int k = 0;k < 4;k++) // the CRC is stored big-endian: byte k holds bits 31-8k..24-8k
+    tail_set_byte(tail,job->crc_pos + k,tail_get_byte(tail,job->crc_pos + k) ^ (delta >> (24 - 8 * k)));
 }
 
 #endif

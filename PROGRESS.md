@@ -15,7 +15,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 |---|---|---|---|---|
 | Common part | ✅ 6 of 6 tasks | 0 | 0 | Rafael |
 | Group 1: CPU SIMD line | 2 of 8 | 4 | 2 | Rafael + Guilherme |
-| Group 2: GPU line | 0 of 8 | 0 | 8 | (to define) |
+| Group 2: GPU line | 2 of 8 (PNG front-end, GZIP extra file type: branch `png-frontend`) | 3 (CUDA engine, tuning, GPU energy: on branch `cuda-engine`, not merged) | 3 | Dinis + André |
 | Unassigned | 0 of 2 | 0 | 2 | |
 | Planning | work plan + ideas list | | | Dinis |
 
@@ -37,7 +37,15 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | 2026-11-16 | Rafael | Common part step 8: makefile targets — **common part complete** | `Add makefile targets for search programs, tests and benchmark` |
 | 2026-11-18 | Guilherme | Group 1: SIMD engines avx + avx2 (+ avx512f, neon generated, not yet run) | `Add SIMD engine (avx, avx2, avx512f, neon) generated from one macro` |
 | 2026-11-18 | Guilherme | Group 1: PDF front-end; real 32-bit hit on the teacher's PDF | `Add PDF front-end: nonce comment before startxref` |
+| 2026-11-16 | Dinis | Correctness tests: engine hits compared with scalar in any order (SIMD lanes / GPU threads) | `Compare engine hits with scalar in any order in search_tests` |
 | 2026-11-18 | Guilherme | Group 1: OpenMP engines (omp = threads x avx2, omp_scalar) + `make scaling` | `Add OpenMP engines and thread scaling target` |
+| 2026-11-21 | Dinis | Group 2: teacher's CUDA test builds with CUDA 13; `CUDA_ARCH` settable per machine | `Build teacher's CUDA test with CUDA 13` (branch `cuda-engine`) |
+| 2026-11-22 | Dinis | Group 2: CUDA engine steps 1, 2 (+ fix), wrapper `search_cuda` + `make CUDA=1` | 4 commits, branch `cuda-engine` |
+| 2026-11-22 | Dinis | Group 2: `cuda_tune` sweep, NVML GPU energy in the benchmark, RTX 4090 defaults, fast 1-chunk kernel (step 5) | 3 commits, branch `cuda-engine` |
+| 2026-11-22 | Rafael | Status check: NEON engine run and tested on an Apple M5; `make` fails on macOS (`-fopenmp`) | (no commit) |
+| 2026-11-22 | Rafael | macOS build in the makefile (Homebrew libomp if installed, else no OpenMP); Linux unchanged | `Add macOS build to makefile and update progress log` |
+| 2026-11-23 | André | Group 2: PNG front-end (`counter` tEXt chunk before IEND, CRC per attempt, 1 tail chunk); CRC prefix up to the nonce precomputed; per-digit CRC tables + incremental CRC in `next_nonce` (+32..51 %); real 32-bit hit | `Add PNG front-end: counter tEXt chunk before IEND` (branch `png-frontend`) |
+| 2026-11-23 | André | Group 2: extra file type = GZIP (empty extra member, nonce in its header comment, no CRC, 1 tail chunk); real 32-bit hit | `Add GZIP front-end: empty extra member with the nonce in its comment` (branch `png-frontend`) |
 
 ---
 
@@ -50,7 +58,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | Scalar engine | ✅ | 5 | `aad_engine_scalar.h`, `aad_engines.h`, `aad_formats.h`, `sha1_search.c` |
 | Correctness tests | ✅ `search_tests` (27 checks, ~0.5 s); every engine in `aad_engines.h` is compared with scalar automatically | 6 | `search_tests.c` |
 | Benchmark harness | ✅ `sha1_search -B` (energy tested on the ThinkPad: RAPL works) | 7 | `aad_bench.h`, `sha1_search.c` |
-| Build setup | ✅ `make`, `make test`, `make bench`, `make clean` | 8 | `makefile` |
+| Build setup | ✅ `make`, `make test`, `make bench`, `make clean` · ✅ macOS build added (Linux flags unchanged; see Group 1: NEON on Apple M5) | 8 | `makefile` |
 
 ### Common part: step details
 
@@ -282,7 +290,7 @@ make bench LABEL=thinkpad              # 3 x 60 s scalar benchmark -> results.cs
 |---|---|---|---|---|
 | PDF front-end | mandatory | ✅ | Guilherme | `prepare_pdf()` in `aad_formats.h`; 32-bit hit, `pdfinfo` OK |
 | PPM front-end | mandatory | 🔄 | Rafael | minimal version in `aad_formats.h` (LSB nonce, 1-chunk sizing); finds hits |
-| SIMD engine AVX / NEON | mandatory | ✅ AVX · NEON compiled only on ARM, not yet run | Guilherme | `aad_engine_simd.h`; avx 1.53x scalar (i7-12700H, 5 s runs) |
+| SIMD engine AVX / NEON | mandatory | ✅ AVX · ✅ NEON (run and tested on an Apple M5, 2026-11-22) | Guilherme | `aad_engine_simd.h`; avx 1.53x scalar (i7-12700H, 5 s runs); neon 1.77x scalar (Apple M5, 5 s runs) |
 | SIMD engine AVX2 / AVX-512 | optional | 🔄 AVX2 ✅ · AVX-512 needs a machine with it | Guilherme | same macro; avx2 2.58x scalar |
 | OpenMP | recommended | 🔄 engine ✅, quick scaling curve ✅, report runs with energy to do | Guilherme | `aad_engine_openmp.h`; 20 threads = 5.8x one thread, 14x scalar |
 | Server + clients | recommended | ⬜ | | |
@@ -382,18 +390,64 @@ Reading: 1 thread = the plain avx2 engine (no OpenMP overhead); best = 2.6e8/s =
 and the 2nd thread of a P-core shares its SIMD units. To do: `make scaling` with RAPL readable (watts, attempts/J per thread count),
 on AC power, with the power profile recorded.
 
+### Group 1: NEON on Apple M5 (status check, 2026-11-22)
+
+**What:** the `neon` instance of `DEFINE_SIMD_ENGINE` was compiled but never run; it was tested on an Apple M5 (arm64, 10 cores).
+
+**Build problem found:** `make` / `make test` fail on macOS: Apple clang rejects `-fopenmp` (added to `SEARCH_CFLAGS` with the
+OpenMP engines). Workaround used for this check (OpenMP engines left out):
+`make test SEARCH_CFLAGS='-march=native -Wall -Wextra -Wshadow -Werror -O3'`.
+To fix: build OpenMP only where it is supported (e.g. Homebrew `libomp` with `-Xpreprocessor -fopenmp -lomp`, or detect the
+compiler in the makefile). Not fixed yet.
+
+**Fixed (macOS build, 2026-11-22):** the makefile now has a block that only applies on macOS (`uname -s` = `Darwin`).
+With Homebrew `libomp` (`brew install libomp`) it builds OpenMP as `-Xpreprocessor -fopenmp` + `-lomp`; without it,
+`-fopenmp` is removed and the `omp` engines are left out (they are already behind `#ifdef _OPENMP`). On Linux nothing changes:
+`make -n` gives the same `cc` commands as before. Plain `make` and `make test` now work on the M5 (`ALL 39 CHECKS PASSED`).
+Not tested yet: the `libomp` path (not installed on the M5).
+
+**Test:** `ALL 39 CHECKS PASSED` (scalar + neon: neon = scalar on the 1-chunk PPM, the 2-chunk PPM and the PDF, also on the
+awkward range of 1000003 counters from 777). `./sha1_search -e neon -z 24 examples/example_frame_001.ppm` → counter 5302264
+(same as avx/avx2), `shasum` = `f42c909823b51f6e62e662dd404badee9d000000`.
+
+**Speed (Apple M5, `-B 5 -r 3`, quick runs, power mode not recorded):** scalar 6.93e6/s, neon 1.23e7/s (**1.77x**).
+The benchmark prints `unknown CPU` (no `/proc/cpuinfo` on macOS) and energy `NA` (no RAPL; macOS would need `powermetrics`).
+
 ## Group 2: GPU line
 
 | Task | Type | Status | Who | Notes |
 |---|---|---|---|---|
-| PNG front-end | mandatory | ⬜ | | CRC already supported by the job: use `job_enable_crc()` |
-| Extra file type front-end | mandatory | ⬜ | | type TBD |
-| CUDA engine | mandatory | ⬜ | | uses `search_job_t`; helpers are `__host__ __device__`; needs a `__constant__` CRC table for PNG |
-| CUDA tuning | recommended | ⬜ | | |
+| PNG front-end | mandatory | ✅ `prepare_png` (branch `png-frontend`) | Group 2 | `counter` tEXt chunk before IEND, 12 decimal digits + leading-'0' filler for 1 tail chunk (PNA), existing chunk reused (PNB); `job_enable_crc()` now precomputes the CRC up to the first nonce byte; J2: CRC linear, so CRC = const ^ one table entry per digit (`crc_digit[]` in the job, built once); J3: `next_nonce` XORs out the old / in the new entry of the changed digits only (usually 2 lookups). PNG speed before → after (Ultra 7 255H, 3 x 5 s): scalar 4.36e8 → 5.76e8, avx2 9.14e8 → 1.38e9, omp 1.03e10 → 1.45e10 attempts/min (PPM without CRC: 6.34e8, 1.58e9, 1.64e10); tests 5c (reproduces the teacher's final PNG byte by byte, tables = byte-by-byte CRC) |
+| Extra file type front-end | mandatory | ✅ GZIP, `prepare_gzip` (branch `png-frontend`) | André | `.gz`/`.tgz`: an EMPTY member appended (RFC 1952 allows several), its header comment = 12 decimal digits; `zcat` output unchanged and no CRC to update (CRC of no data = 0); leading-'0' filler for 1 tail chunk (GZA); our member reused if already there (GZB); MTIME 0, OS 255, empty deflate `03 00`; only magic bytes checked, tests 5d run `gzip -t` + `zcat`/`cmp` (GZC); note: `gzip -l` reads only the last member, so it shows CRC 0 and size 0 |
+| CUDA engine | mandatory | 🔄 written on branch `cuda-engine` (not merged into `main`) | Dinis | uses `search_job_t`; helpers are `__host__ __device__`; needs a `__constant__` CRC table for PNG · `aad_engine_cuda.h`, `aad_search_cuda_kernel.cu`; registered as `cuda` with `make CUDA=1` |
+| CUDA tuning | recommended | 🔄 on branch `cuda-engine`: `cuda_tune` sweep, defaults for RTX 4090, fast 1-chunk kernel | Dinis | best config: 512 counters/thread, batch 2^30; attempts/min not yet recorded here |
 | MPI | recommended | ⬜ | | |
 | WebAssembly ± SIMD | recommended / optional | ⬜ | | |
 | SHA hardware instructions | optional | ⬜ | | |
-| Energy: GPU | recommended | ⬜ | | |
+| Energy: GPU | recommended | 🔄 NVML in `aad_bench.h` on branch `cuda-engine` | Dinis | GPU watts via NVML (`dlopen`, `NA` without NVIDIA); CPU+GPU attempts/J; 3 new CSV columns |
+
+### Group 2: CUDA engine (branch `cuda-engine`, Dinis, not merged yet)
+
+Summary from the branch's commits (8 commits, 2026-11-21..22); not built or run in this check (no NVIDIA GPU here).
+
+- **Step 0:** teacher's `sha1_cuda_test` builds with CUDA 13 (`cuCtxCreate` extra argument, guarded by `CUDA_VERSION`);
+  `CUDA_ARCH ?= sm_75` can be overridden per machine (e.g. `sm_89` for the RTX 4090).
+- **Step 1 (`cuda_step1`):** one attempt per thread; the job lives in `__constant__` memory (`c_job`, copied with
+  `cuModuleGetGlobal`); GPU hashes of 2^16 counters = `job_hash()` on the CPU.
+- **Step 2 (`cuda_step2`):** each thread searches `per_thread` consecutive counters (`write_nonce` once, then the odometer);
+  hits via `atomicAdd` into the storage area; hits = scalar at 16 bits; speed run on 2^34 counters at 32 bits with every hit
+  checked by a full SHA1. Fix: the teacher's `cuda_data_t` allows only 4 kernel arguments, so the hit limit is
+  `CUDA_MAX_HITS` (256) in `aad_search.h`.
+- **Step 3 (`search_cuda`, `aad_engine_cuda.h`):** follows the engine interface (lazy CUDA init, job copied only when it
+  changes); `make CUDA=1` registers `cuda` in `aad_engines.h`, so `sha1_search`, `search_tests` and the benchmark use it.
+- **Step 4 (tuning):** `cuda_tune [FILE] [SECONDS] [CSV]` sweeps per_thread x batch; RTX 4090: 512 counters/thread, batch 2^30
+  (128..4096 within 2 %, 64 is −3 %); `make cuda_resources` shows registers/spills. NVML GPU energy added to the benchmark.
+- **Step 5 (fast kernel):** for 1 tail chunk without CRC: rounds before the first nonce word computed once per thread,
+  rounds 76..79 skipped (`hash[4] = midstate[4] + ROTATE(a_76,30)`), one kernel per first-nonce word (`search_cuda_fast_k0..15`);
+  multi-chunk and PNG jobs keep the generic kernel. Checked on the CPU (kernel source as C++): 2000 random jobs, same hits as scalar.
+
+**Still to do:** merge into `main`; record RTX 4090 attempts/min and energy in Results / `results.csv`; 32-bit hits on all
+formats (PNG front-end and extra file type not written yet).
 
 ## Unassigned
 
@@ -415,6 +469,8 @@ Search runs:
 | 2026-11-14 | Intel Xeon @ 2.10 GHz (cloud VM, 1 core) | scalar | `example_frame_001.ppm` (1 tail chunk) | 32 | 1,150,101,452 | 96.3 s | 7.2e8 | hit, counter 1150101451, SHA1 `c8577147ed9038976bfa23b9fba717f600000000` |
 
 | 2026-11-18 | Intel Core i7-12700H | avx2 | `deti_4_2_37_original.pdf` (1 tail chunk) | 32 | 4,051,364,714 | 78.0 s | 3.1e9 | hit, counter 4051364713, SHA1 `f04350e83b1f1bb340ae2c81f7b9b10e00000000` (= teacher's) |
+| 2026-11-23 | Intel Core Ultra 7 255H (16 cores) | omp | `example_frame_001_original.png` (1 tail chunk) | 32 | 1,765,412,154 | 7.5 s | 1.4e10 | hit, counter 1765412153, SHA1 `35f65903b7584b874f61bc3adcf6d75b00000000`, all chunk CRCs good, pixels unchanged |
+| 2026-11-23 | Intel Core Ultra 7 255H (16 cores) | omp | `example_frame_001.ppm.gz` (1 tail chunk) | 32 | 3,103,507,261 | 10.7 s | 1.7e10 | hit, counter 3103507260, SHA1 `dae5a7f6d1cece9135ab498a4d7175f800000000`, `gzip -t` ok, `zcat` = the original PPM |
 
 Reproduce instantly: `./sha1_search -s 1150101451 examples/example_frame_001.ppm`.
 Expected time per 32-bit hit at this speed: 2^32 / (7.2e8 / 60) ≈ 6 minutes (this run was lucky).
@@ -428,6 +484,8 @@ Benchmarks (`sha1_search -B`, median of the runs):
 | 2026-11-18 | test | Intel Core i7-12700H | scalar | `example_frame_001.ppm` (1) | 3 x 5 s | 1.04e9 | 1.73e7 | NA |
 | 2026-11-18 | test | Intel Core i7-12700H | avx | `example_frame_001.ppm` (1) | 3 x 5 s | 1.59e9 | 2.65e7 | NA |
 | 2026-11-18 | test | Intel Core i7-12700H | avx2 | `example_frame_001.ppm` (1) | 3 x 5 s | 2.68e9 | 4.46e7 | NA |
+| 2026-11-22 | m5 | Apple M5 (10 cores), Apple clang, no OpenMP | scalar | `example_frame_001.ppm` (1) | 3 x 5 s | 4.16e8 | 6.93e6 | NA (no RAPL) |
+| 2026-11-22 | m5 | Apple M5 (10 cores), Apple clang, no OpenMP | neon | `example_frame_001.ppm` (1) | 3 x 5 s | 7.37e8 | 1.23e7 | NA (no RAPL) |
 
 cloud-vm: 5 s test runs. thinkpad: report-quality runs (`-B 60 -r 3`, raw data in `results.csv`); runs within 0.4 % of each other;
 ≈ 6.4 min and ≈ 15 kJ per 32-bit hit; power is the whole CPU package (other cores, integrated GPU), not only this program;
