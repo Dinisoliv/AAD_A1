@@ -14,7 +14,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | Part | Done | In progress | Todo | Who |
 |---|---|---|---|---|
 | Common part | ✅ 6 of 6 tasks | 0 | 0 | Rafael |
-| Group 1: CPU SIMD line | 3 of 8 | 3 | 2 | Rafael + Guilherme |
+| Group 1: CPU SIMD line | 5 of 8 (PDF, PPM, AVX/NEON, OpenMP, CPU energy) | 1 (AVX-512 untested) | 2 | Rafael + Guilherme |
 | Group 2: GPU line | 5 of 8 (PNG front-end, GZIP extra file type, CUDA engine, CUDA tuning, GPU energy: branch `cuda-engine`, PR into `main`) | 0 | 3 | Dinis + André |
 | Unassigned | 0 of 2 | 0 | 2 | |
 | Planning | work plan + ideas list | | | Dinis |
@@ -52,6 +52,8 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | 2026-11-23 | Dinis | Group 2: one NK per warp (PDF was 31 % slower than generic, now +35 %); merged `png-frontend`; PNG fast kernel with the CRC in a register; any NVIDIA GPU (arch detected, fatbin + PTX); hits never lost, returned in order | `CUDA fast kernel: one NK per warp ...`, `CUDA: fast kernel for PNG (CRC), any NVIDIA GPU ...` |
 | 2026-11-23 | Dinis | Group 2: final RTX 4090 benchmark of all 4 formats + evidence of the final kernels; `main` merged into `cuda-engine` | `RTX 4090 final: ...`, `RTX 4090 evidence for the final kernels: ...` |
 | 2026-11-24 | André | Group 2 (Dinis's suggestion): PNG and GZIP digits at the LATEST position that fits 1 tail chunk (byte 27 / 32 instead of 0), so the CUDA fast kernels precompute ~8 more SHA1 rounds; RTX 5060 Laptop: PNG +4..5 %, GZIP +6 % | `Put PNG and GZIP digits as late as possible in their chunk` (branch `late-digits`) |
+| 2026-11-24 | Guilherme | Final 32-bit hit files for all 4 formats in `examples/` (omp, i7-12700H), checked against the assignment PDF; PDF hit is our own (no longer the teacher's); 24-bit test PPM replaced | `Add 32-bit hits for PDF, PNG, PPM and GZIP (omp engine)` |
+| 2026-11-24 | Guilherme | Group 1: CPU benchmark with RAPL energy, 5 engines x 4 formats + OpenMP scaling (i7-12700H, throughput-performance); OpenMP and CPU energy done | `Add i7-12700H CPU benchmark with energy` |
 
 ---
 
@@ -296,12 +298,12 @@ make bench LABEL=thinkpad              # 3 x 60 s scalar benchmark -> results.cs
 |---|---|---|---|---|
 | PDF front-end | mandatory | ✅ | Guilherme | `prepare_pdf()` in `aad_formats.h`; 32-bit hit, `pdfinfo` OK |
 | PPM front-end | mandatory | ✅ | Rafael | `prepare_ppm()` in `aad_formats.h` (LSB nonce, 1-chunk sizing); 32-bit hit read by the teacher's `aad_ppm.h` |
-| SIMD engine AVX / NEON | mandatory | ✅ AVX · ✅ NEON (run and tested on an Apple M5, 2026-11-22) | Guilherme | `aad_engine_simd.h`; avx 1.53x scalar (i7-12700H, 5 s runs); neon 1.77x scalar (Apple M5, 5 s runs) |
-| SIMD engine AVX2 / AVX-512 | optional | 🔄 AVX2 ✅ · AVX-512 needs a machine with it | Guilherme | same macro; avx2 2.58x scalar |
-| OpenMP | recommended | 🔄 engine ✅, quick scaling curve ✅, report runs with energy to do | Guilherme | `aad_engine_openmp.h`; 20 threads = 5.8x one thread, 14x scalar |
+| SIMD engine AVX / NEON | mandatory | ✅ AVX · ✅ NEON (run and tested on an Apple M5, 2026-11-22) | Guilherme | `aad_engine_simd.h`; avx 1.47x scalar on PPM (i7-12700H, 3 x 10 s, 2026-11-24); neon 1.77x scalar (Apple M5, 5 s runs) |
+| SIMD engine AVX2 / AVX-512 | optional | 🔄 AVX2 ✅ · AVX-512 needs a machine with it (i7-12700H has no `avx512f`) | Guilherme | same macro; avx2 2.51x scalar on PPM (3 x 10 s) |
+| OpenMP | recommended | ✅ engine, scaling curve with energy (2026-11-24) | Guilherme | `aad_engine_openmp.h`; 20 threads = 5.4x one thread, 14.6x scalar, 8.5x scalar attempts/J |
 | Server + clients | recommended | ⬜ | | |
 | Other framework | optional | ⬜ | | |
-| Energy: CPU | recommended | 🔄 | Rafael | RAPL measurement in the harness works (scalar on ThinkPad); other CPU engines to measure |
+| Energy: CPU | recommended | ✅ | Rafael + Guilherme | RAPL: scalar on ThinkPad; all 5 CPU engines x 4 formats on the i7-12700H (2026-11-24) |
 
 ### Group 1: SIMD engines (avx, avx2, avx512f, neon)
 
@@ -418,6 +420,55 @@ on AC power, with the power profile recorded.
 byte outside the nonce, and a changed second-lowest bit inside the nonce. Real run: `./sha1_search -e neon examples/example_frame_001.ppm`
 → counter 1150101451 in 79.6 s, `shasum` = `c8577147ed9038976bfa23b9fba717f600000000`; 20 bytes differ from the original, all in
 the last 42; macOS `sips` converts it to PNG (195 x 195) and it looks the same as the original.
+
+### Group 1: CPU benchmark with energy (Guilherme, 2026-11-24)
+
+**Setup:** i7-12700H (6 P + 8 E cores, 20 threads), on AC, `tuned` profile `throughput-performance`, Discord and other
+heavy apps closed, RAPL made readable with `sudo chmod a+r .../energy_uj`. Shortened protocol to save time: `-B 10 -r 3`
+(3 x 10 s after 1 s warm-up, median) per engine and format; scaling `-B 5 -r 3`. Label `i7-12700H-perf` in `results.csv`.
+Watts = whole CPU package (includes idle cores, not only this program).
+
+| Format | Engine | Attempts/min | x scalar | W | Attempts/J | x scalar (J) | Expected s per 32-bit hit |
+|---|---|---|---|---|---|---|---|
+| PPM | scalar | 1.11e9 | 1.00 | 26.4 | 6.97e5 | 1.00 | 233 |
+| PPM | avx | 1.62e9 | 1.47 | 27.0 | 1.00e6 | 1.44 | 159 |
+| PPM | avx2 | 2.78e9 | 2.51 | 26.6 | 1.74e6 | 2.50 | 93 |
+| PPM | omp_scalar | 7.02e9 | 6.34 | 53.1 | 2.20e6 | 3.16 | 37 |
+| PPM | omp | 1.62e10 | 14.6 | 45.3 | 5.94e6 | 8.52 | 16 |
+| PDF | scalar | 1.11e9 | 1.00 | 22.9 | 8.06e5 | 1.00 | 232 |
+| PDF | avx | 1.74e9 | 1.57 | 26.9 | 1.08e6 | 1.34 | 148 |
+| PDF | avx2 | 3.08e9 | 2.78 | 28.4 | 1.81e6 | 2.24 | 84 |
+| PDF | omp_scalar | 7.14e9 | 6.43 | 53.1 | 2.24e6 | 2.78 | 36 |
+| PDF | omp | 1.74e10 | 15.7 | 45.0 | 6.43e6 | 7.98 | 15 |
+| PNG | scalar | 1.03e9 | 1.00 | 23.3 | 7.36e5 | 1.00 | 251 |
+| PNG | avx | 1.67e9 | 1.63 | 29.0 | 9.62e5 | 1.31 | 154 |
+| PNG | avx2 | 2.46e9 | 2.39 | 28.8 | 1.42e6 | 1.93 | 105 |
+| PNG | omp_scalar | 6.77e9 | 6.59 | 53.1 | 2.13e6 | 2.89 | 38 |
+| PNG | omp | 1.46e10 | 14.2 | 45.1 | 5.40e6 | 7.34 | 18 |
+| GZIP | scalar | 1.14e9 | 1.00 | 26.8 | 7.08e5 | 1.00 | 226 |
+| GZIP | avx | 1.85e9 | 1.62 | 28.4 | 1.09e6 | 1.53 | 140 |
+| GZIP | avx2 | 3.32e9 | 2.91 | 30.9 | 1.79e6 | 2.52 | 78 |
+| GZIP | omp_scalar | 7.18e9 | 6.30 | 53.1 | 2.26e6 | 3.19 | 36 |
+| GZIP | omp | 1.74e10 | 15.3 | 45.1 | 6.45e6 | 9.10 | 15 |
+
+**OpenMP scaling** (`omp` on PPM, `OMP_NUM_THREADS`, not pinned):
+
+| Threads | 1 | 2 | 4 | 8 | 12 | 16 | 20 |
+|---|---|---|---|---|---|---|---|
+| Attempts/min | 2.99e9 | 5.52e9 | 9.50e9 | 1.25e10 | 1.49e10 | 1.60e10 | 1.62e10 |
+| Speedup vs 1 thread | 1.00 | 1.85 | 3.18 | 4.19 | 4.97 | 5.36 | 5.42 |
+| W | 30.5 | 39.7 | 48.0 | 44.9 | 45.2 | 45.2 | 45.2 |
+| Attempts/J | 1.64e6 | 2.32e6 | 3.30e6 | 4.65e6 | 5.49e6 | 5.91e6 | 5.98e6 |
+
+**Reading:**
+- SIMD: avx 1.5-1.6x and avx2 2.4-2.9x scalar, far from the ideal 4x / 8x (per-lane odometer + nonce-word copy, see the
+  SIMD section); the same watts, so attempts/J grows like the speed. PNG gains least (CRC per attempt is scalar work).
+- OpenMP: power stays near 45 W from 4 threads on (package power limit), so clocks drop as threads are added: 20 threads
+  give 5.4x one thread, not 20x; E-cores and the 2nd hyperthread of a P-core add little (12 -> 20 threads: +9 %).
+  But more threads at the same 45 W is pure efficiency gain: attempts/J rises 3.6x from 1 to 20 threads.
+- Best CPU result: omp, 1.6-1.7e10 attempts/min, ~6e6 attempts/J, ~15-18 s per 32-bit hit; 8-9x scalar in attempts/J.
+- omp_scalar burns more (53 W) than omp (45 W) for 2.3x less work: SIMD is the cheapest way to more speed.
+- Not done: Power Saver / battery comparison; 60 s runs (10 s runs were stable: run-to-run spread ≤ 3 %, except avx PPM and avx2 PDF ~7 %).
 
 ### Group 1: NEON on Apple M5 (status check, 2026-11-22)
 
@@ -558,6 +609,22 @@ up to ~+10 %); a fast path for jobs with several tail chunks (none of our format
 | Phones | ⬜ |
 | Raspberry Pi | ⬜ |
 
+## Final hit files (deliverable)
+
+The modified files for the submission archive, all made with `./sha1_search -e omp -z 32` from `main` (2026-11-24,
+i7-12700H, 20 threads, power mode not recorded):
+
+| File | From | Counter | SHA1 | Checked |
+|---|---|---|---|---|
+| `examples/deti_4_2_37_original_final.pdf` | `deti_4_2_37_original.pdf` (`-s 5000000000`) | 7403127615 | `9638c226c330706a88e5354f6e5c90eb00000000` | only change vs original: line `%007403127615` before `startxref` (14 bytes, same as the teacher's template); `startxref` still points at `xref`; `pdfinfo` ok |
+| `examples/example_frame_001_original_final.png` | `example_frame_001_original.png` | 10817045105 | `6abe4da4fab4b2f0562583793bba243b00000000` | all bytes before `IEND` unchanged; one `counter` tEXt chunk before `IEND`; every chunk CRC good (`parse_png`); 0 pixels differ |
+| `examples/example_frame_001_final.ppm` | `example_frame_001.ppm` | 1150101451 | `c8577147ed9038976bfa23b9fba717f600000000` | header and size unchanged; 20 bytes in the last 14 pixels changed, bit 0 only; opens in ImageMagick |
+| `examples/example_frame_001_final.ppm.gz` | `example_frame_001.ppm.gz` | 11648341971 | `b7ae6f2a147d456d68a0bd350531f0f300000000` | original bytes untouched, empty member appended (82 bytes); `gzip -t` ok; `zcat` output identical |
+
+- The PDF search starts at counter 5000000000: from 0 it finds the teacher's counter 4051364713 first, i.e. the teacher's
+  `deti_4_2_37_final.pdf` byte by byte (good as a correctness check, but not our own file).
+- The earlier `example_frame_001_final.ppm` was a 24-bit test (`...9d000000`), not valid for the submission; replaced.
+
 ## Ideas (from `WORK_PLAN.md`, not committed)
 
 Self-referential files, harder searches (36+ bits, vanity endings), live dashboard, media (movie, WAV), compiler comparison.
@@ -573,6 +640,11 @@ Search runs:
 | 2026-11-18 | Intel Core i7-12700H | avx2 | `deti_4_2_37_original.pdf` (1 tail chunk) | 32 | 4,051,364,714 | 78.0 s | 3.1e9 | hit, counter 4051364713, SHA1 `f04350e83b1f1bb340ae2c81f7b9b10e00000000` (= teacher's) |
 | 2026-11-23 | Intel Core Ultra 7 255H (16 cores) | omp | `example_frame_001_original.png` (1 tail chunk) | 32 | 1,765,412,154 | 7.5 s | 1.4e10 | hit, counter 1765412153, SHA1 `35f65903b7584b874f61bc3adcf6d75b00000000`, all chunk CRCs good, pixels unchanged |
 | 2026-11-23 | Intel Core Ultra 7 255H (16 cores) | omp | `example_frame_001.ppm.gz` (1 tail chunk) | 32 | 3,103,507,261 | 10.7 s | 1.7e10 | hit, counter 3103507260, SHA1 `dae5a7f6d1cece9135ab498a4d7175f800000000`, `gzip -t` ok, `zcat` = the original PPM |
+| 2026-11-24 | Intel Core i7-12700H (20 threads) | omp | `deti_4_2_37_original.pdf` | 32 | 4,051,364,714 | 14.8 s | 1.6e10 | hit, counter 4051364713 (= teacher's file again) |
+| 2026-11-24 | Intel Core i7-12700H (20 threads) | omp | `deti_4_2_37_original.pdf`, `-s 5000000000` | 32 | 2,403,127,616 | 8.2 s | 1.7e10 | hit, counter 7403127615, SHA1 `9638c226c330706a88e5354f6e5c90eb00000000` (final file) |
+| 2026-11-24 | Intel Core i7-12700H (20 threads) | omp | `example_frame_001_original.png` | 32 | 10,817,045,106 | 44.5 s | 1.5e10 | hit, counter 10817045105, SHA1 `6abe4da4fab4b2f0562583793bba243b00000000` (final file) |
+| 2026-11-24 | Intel Core i7-12700H (20 threads) | omp | `example_frame_001.ppm` | 32 | 1,150,101,452 | 5.2 s | 1.3e10 | hit, counter 1150101451, SHA1 `c8577147ed9038976bfa23b9fba717f600000000` (final file) |
+| 2026-11-24 | Intel Core i7-12700H (20 threads) | omp | `example_frame_001.ppm.gz` | 32 | 11,648,341,972 | 45.9 s | 1.5e10 | hit, counter 11648341971, SHA1 `b7ae6f2a147d456d68a0bd350531f0f300000000` (final file) |
 
 | 2026-11-23 | Apple M5 (10 cores) | neon | `example_frame_001.ppm` (1 tail chunk) | 32 | 1,150,101,452 | 79.6 s | 8.7e8 | hit, counter 1150101451, SHA1 `c8577147ed9038976bfa23b9fba717f600000000` (= scalar's) |
 
