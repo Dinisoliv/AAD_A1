@@ -198,9 +198,11 @@ static int prepare_pdf(const char *file_name,int zero_bits,file_buf_t *f,search_
 //   decoders ignore tEXt chunks, so the image does not change; the CRC is recomputed on every attempt (J1)
 //   nonce: the last 12 digits (radix 10, base '0'), like the teacher's example_frame_001_final.png
 //
-// PNA: F (0..63 extra leading '0's in the text) is the smallest value that puts digits + CRC + IEND + padding in ONE
-//      tail chunk (digit start q = offset % 64; one chunk needs q + 12 + 4 + 12 + 9 <= 64, i.e. q <= 27);
-//      the text stays a plain decimal number; F = 0 gives exactly the teacher's layout
+// PNA: F (0..63 extra leading '0's in the text) puts the digits at the LATEST position that still fits digits + CRC +
+//      IEND + padding in ONE tail chunk (digit start q = offset % 64; one chunk needs q + 12 + 4 + 12 + 9 <= 64, so q = 27):
+//      the later the digits that change, the more SHA1 rounds an engine can compute once (rounds 0..NK-1 use only the
+//      words before the first changing byte: the CUDA fast kernels); the text stays a plain decimal number;
+//      F = 0 gives exactly the teacher's layout
 // PNB: if the chunk before IEND already is a "counter" tEXt chunk with >= 12 digits (the teacher's _final.png, or one
 //      of ours), it is reused in place and nothing is inserted (the last 12 digits are the nonce)
 //
@@ -275,9 +277,8 @@ static int png_setup(const char *file_name,int zero_bits,int filler,file_buf_t *
   // 3. PNA: insert a new chunk before IEND
   if(digits < 0)
   {
-    if(filler < 0)
-      for(filler = 0;(iend + 8 + (long)sizeof(keyword) + filler) % 64 > 27;filler++)
-        ;
+    if(filler < 0) // PNA: digits start at byte 27 of a chunk
+      filler = (int)((27 - (iend + 8 + (long)sizeof(keyword)) % 64 + 64) % 64);
     long len = (long)sizeof(keyword) + filler + PNG_DIGITS;
     if(file_insert(f,iend,12 + len) != 0)
       return -1;
@@ -324,8 +325,9 @@ static int prepare_png(const char *file_name,int zero_bits,file_buf_t *f,search_
 //   nonce: the last 12 digits (radix 10, base '0'), like the PDF and PNG front-ends
 //   "03 00" is an empty final deflate block with fixed Huffman codes (what gzip itself writes for empty input)
 //
-// GZA: F (0..63 extra leading '0's) is the smallest value that puts digits + 11 fixed bytes + padding in ONE tail chunk
-//      (digit start q = offset % 64; one chunk needs q + 12 + 11 + 9 <= 64, i.e. q <= 32)
+// GZA: F (0..63 extra leading '0's) puts the digits at the LATEST position that still fits digits + 11 fixed bytes +
+//      padding in ONE tail chunk (digit start q = offset % 64; one chunk needs q + 12 + 11 + 9 <= 64, so q = 32),
+//      for the most precomputed SHA1 rounds (see PNA)
 // GZB: if the file already ends with such a member (our header, >= 12 digits, \0, 03 00, 8 zero bytes) it is reused
 //      in place and nothing is appended (the last 12 digits are the nonce)
 // GZC: only the magic bytes are checked here; search_tests checks the results with gzip -t and zcat
@@ -363,9 +365,7 @@ static int prepare_gzip(const char *file_name,int zero_bits,file_buf_t *f,search
   if(digits < 0)
   {
     long start = f->size;
-    int filler = 0;
-    while((start + 10 + filler) % 64 > 32)
-      filler++;
+    int filler = (int)((32 - (start + 10) % 64 + 64) % 64); // GZA: digits start at byte 32 of a chunk
     if(file_insert(f,start,10 + filler + GZ_DIGITS + 11) != 0)
     {
       free(f->data);

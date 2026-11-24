@@ -553,10 +553,10 @@ static void test_png_front_end(void)
   {
     long digits = job.tail_file_offset + job.nonce_pos,iend = orig.size - 12;
     int filler = (int)(digits - iend - 16);
-    check(job.n_tail_chunks == 1 && job.nonce_len == 12 && job.radix == 10 && digits % 64 <= 27 && filler >= 0 &&
+    check(job.n_tail_chunks == 1 && job.nonce_len == 12 && job.radix == 10 && digits % 64 == 27 && filler >= 0 &&
           f.size == orig.size + 12 + 8 + filler + 12 && memcmp(f.data,orig.data,(size_t)iend) == 0 &&
           memcmp(&f.data[iend + 4],"tEXtcounter",12) == 0 && memcmp(&f.data[f.size - 12],&orig.data[iend],12) == 0,
-          "original PNG: \"counter\" tEXt chunk inserted before IEND, digits aligned for 1 tail chunk, rest unchanged");
+          "original PNG: \"counter\" tEXt chunk inserted before IEND, digits at byte 27 of the tail chunk (latest for 1 chunk), rest unchanged");
     memcpy(tail,job.tail,sizeof(tail));
     write_nonce(&job,tail,987654321u);
     job_hash(&job,tail,h1);
@@ -604,6 +604,32 @@ static void test_png_front_end(void)
   }
   else
     check(0,"prepare_png on the final PNG");
+  // PNA for every alignment: a minimal PNG (one chunk of 0..63 data bytes + IEND) always gives digits at byte 27, 1 chunk
+  {
+    int all = 1;
+    u08_t data[8 + 12 + 63 + 12];
+    for(int len = 0;len < 64 && all;len++)
+    {
+      long n = 0;
+      memcpy(data,"\x89PNG\r\n\x1a\n",8);
+      n = 8;
+      png_put_u32(&data[n],(u32_t)len);
+      memcpy(&data[n + 4],"abCd",4);
+      memset(&data[n + 8],0,(size_t)len + 4);
+      n += 12 + len;
+      png_put_u32(&data[n],0u);
+      memcpy(&data[n + 4],"IEND",4);
+      png_put_u32(&data[n + 8],compute_png_crc("IEND",4));
+      n += 12;
+      all = (write_bytes(tmp_png,data,n) == 0 && prepare_png(tmp_png,32,&f,&job) == 0);
+      if(all)
+      {
+        all = ((job.tail_file_offset + job.nonce_pos) % 64 == 27 && job.n_tail_chunks == 1);
+        free(f.data);
+      }
+    }
+    check(all,"PNG: for all 64 alignments of the end of the file, digits at byte 27 and 1 tail chunk");
+  }
   // bad files must be rejected
   FILE *saved = stderr,*null = fopen("/dev/null","w");
   if(null != NULL)
@@ -654,10 +680,10 @@ static void test_gzip_front_end(void)
   {
     long digits = job.tail_file_offset + job.nonce_pos;
     int filler = (int)(digits - orig.size - 10);
-    check(job.n_tail_chunks == 1 && job.nonce_len == 12 && job.radix == 10 && job.crc_pos < 0 && digits % 64 <= 32 &&
+    check(job.n_tail_chunks == 1 && job.nonce_len == 12 && job.radix == 10 && job.crc_pos < 0 && digits % 64 == 32 &&
           filler >= 0 && filler < 64 && f.size == orig.size + 10 + filler + 12 + 11 && memcmp(f.data,orig.data,(size_t)orig.size) == 0 &&
           memcmp(&f.data[orig.size],"\x1f\x8b\x08\x10\0\0\0\0\0\xff",10) == 0 && memcmp(&f.data[f.size - 11],member_end,11) == 0,
-          "gzip: empty member appended (comment = nonce, 03 00, zero CRC and size), digits aligned for 1 tail chunk, no CRC");
+          "gzip: empty member appended (comment = nonce, 03 00, zero CRC and size), digits at byte 32 of the tail chunk (latest for 1 chunk), no CRC");
     memcpy(tail,job.tail,sizeof(tail));
     write_nonce(&job,tail,1765412153u);
     job_hash(&job,tail,h1);
@@ -681,6 +707,25 @@ static void test_gzip_front_end(void)
   }
   else
     check(0,"prepare_gzip on the example gzip file");
+  // GZA for every alignment: magic + 15..78 bytes always gives digits at byte 32, 1 chunk (only the magic is checked)
+  {
+    int all = 1;
+    u08_t data[3 + 15 + 63];
+    memset(data,0,sizeof(data));
+    data[0] = 0x1F;
+    data[1] = 0x8B;
+    data[2] = 0x08;
+    for(int k = 0;k < 64 && all;k++)
+    {
+      all = (write_bytes(tmp_gz,data,18 + k) == 0 && prepare_gzip(tmp_gz,32,&f,&job) == 0);
+      if(all)
+      {
+        all = ((job.tail_file_offset + job.nonce_pos) % 64 == 32 && job.n_tail_chunks == 1);
+        free(f.data);
+      }
+    }
+    check(all,"gzip: for all 64 alignments of the end of the file, digits at byte 32 and 1 tail chunk");
+  }
   // bad files must be rejected
   FILE *saved = stderr,*null = fopen("/dev/null","w");
   if(null != NULL)
