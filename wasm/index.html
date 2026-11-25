@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AAD SHA1 search</title>
+<!--
+  AAD_A1 --- WebAssembly version (group 2): the same C front-ends and engines as sha1_search, in the browser
+  build: make wasm   serve: make wasm_serve   open: http://localhost:8000/wasm/  (a phone: http://<PC IP>:8000/wasm/)
+  one Web Worker per core, each with its own copy of the module and its own counters (aad_worker.js)
+-->
+<style>
+  :root { --bg: #ffffff; --fg: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7; --card: #f5f5f7; --accent: #0a66c2; --ok: #1a7f37; --bad: #c62828; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #121214; --fg: #f2f2f2; --muted: #a1a1a6; --line: #3a3a3c; --card: #1c1c1e; --accent: #5aa9ff; --ok: #56d364; --bad: #ff6b6b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 1.35rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 18px; }
+  fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 0 0 14px; }
+  legend { padding: 0 6px; color: var(--muted); font-size: .9rem; }
+  label { display: block; margin: 6px 0; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+  .row label { margin: 0; }
+  select, input[type=number], input[type=text] { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; max-width: 100%; }
+  input[type=number] { width: 6.5em; }
+  input[type=file] { max-width: 100%; }
+  button { font: inherit; border: 0; border-radius: 8px; padding: 8px 18px; cursor: pointer; background: var(--accent); color: #fff; }
+  button.secondary { background: var(--card); color: var(--fg); border: 1px solid var(--line); }
+  button:disabled { opacity: .45; cursor: default; }
+  .card { background: var(--card); border-radius: 10px; padding: 12px 14px; margin: 0 0 14px; }
+  .big { font-size: 1.6rem; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .muted { color: var(--muted); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; overflow-wrap: anywhere; }
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: .88rem; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AAD SHA1 search</h1>
+  <p class="sub">Change a file so that its SHA1 ends in zero bits, in the browser (WebAssembly, the project's C code).</p>
+
+  <fieldset>
+    <legend>File</legend>
+    <label>Example
+      <select id="example">
+        <option value="example_frame_001.ppm">example_frame_001.ppm (PPM)</option>
+        <option value="deti_4_2_37_original.pdf">deti_4_2_37_original.pdf (PDF)</option>
+        <option value="example_frame_001_original.png">example_frame_001_original.png (PNG)</option>
+        <option value="example_frame_001.ppm.gz">example_frame_001.ppm.gz (GZIP)</option>
+        <option value="">your own file (below)</option>
+      </select>
+    </label>
+    <label>Your own file (.ppm, .pdf, .png, .gz) <input type="file" id="own"></label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Search</legend>
+    <div class="row">
+      <label>Engine <select id="engine"></select></label>
+      <label>Workers <input type="number" id="workers" min="1" max="256"></label>
+      <label>Zero bits <input type="number" id="bits" min="1" max="32" value="32"></label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label><input type="radio" name="mode" value="bench" checked> Benchmark for <input type="number" id="seconds" min="3" value="20"> s</label>
+      <label><input type="radio" name="mode" value="search"> Search for a hit</label>
+    </div>
+    <label style="margin-top:10px">Label <input type="text" id="label" placeholder="e.g. pixel-8, thinkpad-firefox"></label>
+    <div class="row" style="margin-top:12px">
+      <button id="start">Start</button>
+      <button id="stop" class="secondary" disabled>Stop</button>
+    </div>
+  </fieldset>
+
+  <div class="card">
+    <div class="muted" id="status">Loading…</div>
+    <div class="big" id="rate">–</div>
+    <div class="muted" id="detail"></div>
+    <div id="hit"></div>
+  </div>
+
+  <fieldset>
+    <legend>Results (this page)</legend>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Engine</th><th>Workers</th><th>File</th><th>Attempts/min</th><th>Time</th></tr></thead>
+        <tbody id="results"></tbody>
+      </table>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="secondary" id="copy" disabled>Copy as CSV</button>
+      <span class="muted" id="copied"></span>
+    </div>
+  </fieldset>
+
+  <p class="muted" id="device"></p>
+</main>
+
+<script>
+'use strict';
+
+// WebAssembly SIMD support: validate a tiny module that uses one SIMD instruction (as in wasm-feature-detect)
+const SIMD = WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]));
+const CORES = navigator.hardwareConcurrency || 1;
+const WARMUP_SECONDS = 2; // the browser compiles the module again, optimised, in the first seconds: not measured
+
+const $ = (id) => document.getElementById(id);
+let engines = [],workers = [],running = false,results = [],timer = null;
+
+$('workers').value = CORES;
+$('device').textContent = `Device: ${navigator.userAgent} · ${CORES} logical cores · WebAssembly SIMD: ${SIMD ? 'yes' : 'no'}`;
+
+function fmt(x) { return (x >= 1e4) ? x.toExponential(3).replace('e+','e') : x.toFixed(0); }
+
+// the engine list comes from the module itself (aad_engines.h)
+(function probe()
+{
+  const w = new Worker('aad_worker.js');
+  w.onmessage = (e) => {
+    w.terminate();
+    if(e.data.type !== 'engines') { $('status').textContent = 'Could not load the WebAssembly module: ' + e.data.message; return; }
+    engines = e.data.engines;
+    for(const [i,eng] of engines.entries())
+      $('engine').add(new Option(eng.name,String(i)));
+    $('engine').value = String(engines.length - 1 > 0 ? engines.findIndex((x) => x.name === 'wasm_simd') : 0);
+    $('status').textContent = 'Ready.';
+  };
+  w.postMessage({ cmd: 'engines', simd: SIMD });
+})();
+
+async function getFile()
+{
+  const own = $('own').files[0];
+  if($('example').value === '' || (own && $('example').value === ''))
+  {
+    if(!own) throw new Error('choose a file first');
+    return { name: own.name,bytes: await own.arrayBuffer() };
+  }
+  const name = $('example').value,response = await fetch('../examples/' + name);
+  if(!response.ok) throw new Error('could not load ../examples/' + name + ' (serve the project folder: make wasm_serve)');
+  return { name,bytes: await response.arrayBuffer() };
+}
+
+function stopAll(message)
+{
+  for(const w of workers) w.terminate();
+  workers = [];
+  running = false;
+  clearInterval(timer);
+  $('start').disabled = false;
+  $('stop').disabled = true;
+  if(message) $('status').textContent = message;
+}
+
+function finalName(name)
+{
+  const dot = name.lastIndexOf('.');
+  return (dot > 0) ? name.slice(0,dot) + '_final' + name.slice(dot) : name + '_final';
+}
+
+async function start()
+{
+  let file;
+  try { file = await getFile(); }
+  catch(e) { $('status').textContent = e.message; return; }
+  const engine = Number($('engine').value),n = Math.max(1,Math.min(256,Number($('workers').value) || 1));
+  const bits = Math.max(1,Math.min(32,Number($('bits').value) || 32)),mode = document.querySelector('input[name=mode]:checked').value;
+  const seconds = Math.max(3,Number($('seconds').value) || 20),batch = engines[engine].batch;
+  running = true;
+  $('start').disabled = true;
+  $('stop').disabled = false;
+  $('hit').innerHTML = '';
+  $('rate').textContent = '–';
+  $('status').textContent = `Starting ${n} worker${n > 1 ? 's' : ''}…`;
+
+  // every worker loads the module and prepares the same job, then searches its own batches
+  let ready = 0,attempts = 0,t0 = 0,warmT = 0,warmA = 0,lastT = 0;
+  const run = { engine: engines[engine].name,workers: n,file: file.name,bits,mode };
+  for(let i = 0;i < n;i++)
+  {
+    const w = new Worker('aad_worker.js');
+    workers.push(w);
+    w.onmessage = (e) => {
+      const m = e.data;
+      if(!running) return;
+      if(m.type === 'error') { stopAll('Error: ' + m.message); return; }
+      if(m.type === 'ready')
+      {
+        $('detail').textContent = `${file.name}: ${m.info}`;
+        if(++ready === n)
+        { // all ready: start together
+          t0 = performance.now();
+          workers.forEach((wk,k) => wk.postMessage({ cmd: 'run',engine,start: 0,batch,index: k,workers: n }));
+          timer = setInterval(tick,250);
+          $('status').textContent = (mode === 'bench') ? `Benchmark: ${WARMUP_SECONDS} s warm-up, then ${seconds} s` : 'Searching…';
+        }
+      }
+      else if(m.type === 'progress')
+      {
+        attempts += m.attempts;
+        lastT = performance.now();
+      }
+      else if(m.type === 'hit')
+      {
+        const dt = (performance.now() - t0) / 1000;
+        stopAll(m.hex ? 'Hit found.' : 'Hit reported but the full SHA1 check failed.');
+        const url = URL.createObjectURL(new Blob([m.bytes]));
+        const name = finalName(file.name);
+        $('hit').innerHTML = m.hex
+          ? `<p class="ok">Counter ${m.counter} after ${dt.toFixed(1)} s. SHA1 <span class="mono">${m.hex}</span></p><p><a href="${url}" download="${name}">Download ${name}</a></p>`
+          : `<p class="bad">The engine reported counter ${m.counter}, but the modified file's SHA1 does not end in ${bits} zero bits.</p>`;
+        // attempts = counters 0 .. hit (like sha1_search): the workers search interleaved batches, so about all of the
+        // counters below the hit were tried (the progress messages may still be on their way)
+        addResult({ ...run,rate: 60 * (m.counter + 1) / dt,seconds: dt,attempts: m.counter + 1,result: m.hex ? 'hit ' + m.counter + ' ' + m.hex : 'bad hit' });
+      }
+    };
+    w.postMessage({ cmd: 'init',simd: SIMD,name: file.name,bytes: file.bytes.slice(0),zeroBits: bits });
+  }
+
+  function tick()
+  {
+    const t = (performance.now() - t0) / 1000;
+    if(warmT === 0 && t >= WARMUP_SECONDS) { warmT = lastT || performance.now(); warmA = attempts; }
+    const measured = (warmT > 0 && lastT > warmT) ? 60 * (attempts - warmA) / ((lastT - warmT) / 1000) : (t > 0 ? 60 * attempts / t : 0);
+    $('rate').textContent = fmt(measured) + ' attempts/min';
+    $('detail').textContent = `${fmt(attempts)} attempts in ${t.toFixed(1)} s · ${run.engine} × ${n}`;
+    if(mode === 'bench' && t >= WARMUP_SECONDS + seconds)
+    {
+      stopAll('Benchmark done.');
+      addResult({ ...run,rate: measured,seconds: (lastT - warmT) / 1000,attempts: attempts - warmA,result: '' });
+    }
+  }
+}
+
+function addResult(r)
+{
+  r.date = new Date().toISOString().slice(0,16).replace('T',' ');
+  r.label = $('label').value.trim() || 'browser';
+  results.push(r);
+  const tr = document.createElement('tr');
+  for(const v of [r.engine,r.workers,r.file,fmt(r.rate),r.seconds.toFixed(1) + ' s'])
+  {
+    const td = document.createElement('td');
+    td.textContent = v;
+    tr.appendChild(td);
+  }
+  $('results').appendChild(tr);
+  $('copy').disabled = false;
+}
+
+$('start').onclick = start;
+$('stop').onclick = () => stopAll('Stopped.');
+$('example').onchange = () => { if($('example').value !== '') $('own').value = ''; };
+$('own').onchange = () => { if($('own').files.length) $('example').value = ''; };
+$('copy').onclick = async () => {
+  const q = (s) => '"' + String(s).replace(/"/g,'""') + '"';
+  const lines = ['date,label,machine,engine,workers,file,zero_bits,mode,seconds,attempts,attempts_per_min,result'];
+  for(const r of results)
+    lines.push([r.date,q(r.label),q(navigator.userAgent + ' (' + CORES + ' cores)'),r.engine,r.workers,r.file,r.bits,r.mode,
+                r.seconds.toFixed(3),r.attempts,Math.round(r.rate),q(r.result)].join(','));
+  try { await navigator.clipboard.writeText(lines.join('\n') + '\n'); $('copied').textContent = 'Copied.'; }
+  catch(e) { $('copied').textContent = 'Copy failed (the clipboard needs https or localhost); the rows are in the console.'; console.log(lines.join('\n')); }
+};
+</script>
+</body>
+</html>
