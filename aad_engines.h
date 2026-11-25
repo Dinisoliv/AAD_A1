@@ -2,7 +2,7 @@
 // AAD_A1 --- the list of engines (N1): the search program, the tests and the benchmark pick engines from here
 //
 // to add an engine: include its header and add one line { "name", function, batch } to engines[]
-// (Group 1: avx, avx2, avx512f, neon, openmp ...   Group 2: cuda, shani, ...)
+// (Group 1: avx, avx2, avx512f, neon, openmp ...   Group 2: cuda, shani, armsha, ...)
 //
 // batch = how many counters per engine call: big enough that the call overhead is negligible, small enough
 //         that the caller can check the clock / print progress often (2^20 is ~0.1 s for the scalar engine)
@@ -14,7 +14,7 @@
 #include "aad_engine_scalar.h"
 #include "aad_engine_simd.h"
 #include "aad_engine_openmp.h"
-#include "aad_engine_shani.h" // Group 2: SHA-NI (needs the OpenMP macro for omp_shani)
+#include "aad_engine_shani.h" // Group 2: SHA1 instructions, x86 SHA-NI and ARM (needs the OpenMP macro)
 #ifdef AAD_CUDA
 # include "aad_engine_cuda.h" // only in CUDA builds: make CUDA=1
 #endif
@@ -46,7 +46,7 @@ static const engine_info_t engines[] =
   { "omp", search_omp, 1ul << 28 },
   { "omp_scalar", search_omp_scalar, 1ul << 26 },
 #endif
-#if defined(__SHA__) && defined(__SSE4_1__)
+#ifdef AAD_HW_SHA_X86
   { "shani", search_shani, 1ul << 22 },
   { "shani_x2", search_shani_x2, 1ul << 22 },
   { "shani_x4", search_shani_x4, 1ul << 22 },
@@ -55,6 +55,15 @@ static const engine_info_t engines[] =
 #  ifdef __AVX2__
   { "omp_hybrid", search_omp_hybrid, 1ul << 28 },
 #  endif
+# endif
+#endif
+#ifdef AAD_HW_SHA_ARM
+  { "armsha", search_armsha, 1ul << 22 },
+  { "armsha_x2", search_armsha_x2, 1ul << 22 },
+  { "armsha_x4", search_armsha_x4, 1ul << 22 },
+  { "armsha_x8", search_armsha_x8, 1ul << 22 },
+# ifdef _OPENMP
+  { "omp_armsha", search_omp_armsha, 1ul << 28 },
 # endif
 #endif
 #ifdef AAD_CUDA
