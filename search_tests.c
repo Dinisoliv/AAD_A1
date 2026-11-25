@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <fcntl.h>
 #include "aad_data_types.h"
 #include "aad_sha1_cpu.h"
 #include "aad_search.h"
@@ -34,6 +35,29 @@
 #include "aad_ppm.h" // the teacher's PPM reader: an independent check that our output PPM is still valid (PPB)
 
 static int n_checks = 0,n_failed = 0;
+
+// silence stderr while a test provokes error messages on purpose: file descriptor 2 goes to /dev/null and back
+// (POSIX dup/dup2; assigning to the stderr variable only compiles with glibc, not with e.g. Emscripten's C library)
+static int quiet_begin(void)
+{
+  fflush(stderr);
+  int saved = dup(2),null = open("/dev/null",O_WRONLY);
+  if(saved >= 0 && null >= 0)
+    (void)dup2(null,2);
+  if(null >= 0)
+    close(null);
+  return saved;
+}
+
+static void quiet_end(int saved)
+{
+  fflush(stderr);
+  if(saved >= 0)
+  {
+    (void)dup2(saved,2);
+    close(saved);
+  }
+}
 
 static void check(int ok,const char *what)
 {
@@ -128,6 +152,13 @@ static void test_sha1(void)
   int fd,wrong = 0;
 
   section("1. SHA1 vs the sha1sum program");
+#ifdef __EMSCRIPTEN__
+  // WebAssembly cannot run other programs (popen); the same C code is checked by the native build
+  printf("  [skip] sha1sum comparisons (WebAssembly cannot run other programs)\n");
+  (void)sizes; (void)data; (void)tmp; (void)mine; (void)theirs; (void)what; (void)hash; (void)fd; (void)wrong;
+  (void)sha1sum_of_file;
+  return;
+#endif
   fd = mkstemp(tmp);
   if(fd < 0)
   {
@@ -194,11 +225,7 @@ static void test_midstate(void)
     }
     sha1_buffer(f.data,f.size,full);
     // build_job() prints a message for every position that is too far from the end: silence stderr meanwhile
-    fflush(stderr);
-    FILE *saved = stderr;
-    FILE *null = fopen("/dev/null","w");
-    if(null != NULL)
-      stderr = null;
+    int quiet = quiet_begin();
     for(long off = (f.size > 300) ? f.size - 300 : 0;off < f.size;off++)
     {
       if(build_job(&f,off,&job) != 0)
@@ -211,11 +238,7 @@ static void test_midstate(void)
       if(memcmp(full,fast,sizeof(full)) != 0)
         wrong++;
     }
-    if(null != NULL)
-    {
-      stderr = saved;
-      fclose(null);
-    }
+    quiet_end(quiet);
     snprintf(what,sizeof(what),"%s: %d positions ok, %d rejected (tail > %d chunks)",example_files[e],accepted - wrong,rejected,MAX_TAIL_CHUNKS);
     check(wrong == 0 && accepted > 0 && rejected > 0,what);
     free(f.data);
@@ -389,9 +412,7 @@ static void test_ppm_front_end(void)
   else
     check(0,"prepare_ppm on the 4x4 image");
   // bad files must be rejected (silently here: the error messages are expected)
-  FILE *saved = stderr,*null = fopen("/dev/null","w");
-  if(null != NULL)
-    stderr = null;
+  int quiet = quiet_begin();
   int rejected = (prepare_ppm("examples/deti_4_2_37_final.pdf",32,&f,&job) != 0);
   data[1] = '5'; // "P5" (grey-scale) is not supported
   rejected = rejected && write_bytes("/tmp/aad_search_tests_bad.ppm",data,n + 48) == 0 && prepare_ppm("/tmp/aad_search_tests_bad.ppm",32,&f,&job) != 0;
@@ -400,11 +421,7 @@ static void test_ppm_front_end(void)
   data[n - 1] = ' '; // PPA: a space instead of the '\n' after 255 (the teacher's reader rejects it too)
   rejected = rejected && write_bytes("/tmp/aad_search_tests_bad.ppm",data,n + 48) == 0 && prepare_ppm("/tmp/aad_search_tests_bad.ppm",32,&f,&job) != 0;
   data[n - 1] = '\n';
-  if(null != NULL)
-  {
-    stderr = saved;
-    fclose(null);
-  }
+  quiet_end(quiet);
   unlink("/tmp/aad_search_tests_bad.ppm");
   check(rejected,"rejects a PDF, a P5 file, a truncated P6 file and a space instead of the new line after 255");
 }
@@ -473,17 +490,11 @@ static void test_pdf_front_end(void)
   else
     check(0,"prepare_pdf on a small PDF");
   // bad files must be rejected
-  FILE *saved = stderr,*null = fopen("/dev/null","w");
-  if(null != NULL)
-    stderr = null;
+  int quiet = quiet_begin();
   int rejected = (prepare_pdf("examples/example_frame_001.ppm",32,&f,&job) != 0);
   rejected = rejected && write_bytes("/tmp/aad_search_tests.pdf",(const u08_t *)"%PDF-1.4\nno xref here\n",22) == 0 &&
              prepare_pdf("/tmp/aad_search_tests.pdf",32,&f,&job) != 0;
-  if(null != NULL)
-  {
-    stderr = saved;
-    fclose(null);
-  }
+  quiet_end(quiet);
   unlink("/tmp/aad_search_tests.pdf");
   check(rejected,"rejects a PPM and a PDF without startxref");
   free(orig.data);
@@ -631,16 +642,10 @@ static void test_png_front_end(void)
     check(all,"PNG: for all 64 alignments of the end of the file, digits at byte 27 and 1 tail chunk");
   }
   // bad files must be rejected
-  FILE *saved = stderr,*null = fopen("/dev/null","w");
-  if(null != NULL)
-    stderr = null;
+  int quiet = quiet_begin();
   int rejected = (prepare_png("examples/example_frame_001.ppm",32,&f,&job) != 0);
   rejected = rejected && write_bytes(tmp_png,orig.data,orig.size - 6) == 0 && prepare_png(tmp_png,32,&f,&job) != 0; // truncated IEND
-  if(null != NULL)
-  {
-    stderr = saved;
-    fclose(null);
-  }
+  quiet_end(quiet);
   unlink(tmp_png);
   check(rejected,"rejects a PPM and a truncated PNG");
   free(orig.data);
@@ -652,6 +657,7 @@ static void test_png_front_end(void)
 // 5d. GZIP front-end (Group 2, extra file type)
 //
 
+#ifndef __EMSCRIPTEN__ // WebAssembly cannot run other programs (the check that uses it is skipped there)
 // gzip_ok(): the real gzip program accepts the file AND zcat gives exactly the bytes of original (GZC)
 static int gzip_ok(const char *file_name,const char *original)
 {
@@ -659,6 +665,7 @@ static int gzip_ok(const char *file_name,const char *original)
   snprintf(command,sizeof(command),"gzip -t '%s' 2>/dev/null && zcat '%s' 2>/dev/null | cmp -s - '%s'",file_name,file_name,original);
   return system(command) == 0;
 }
+#endif
 
 static void test_gzip_front_end(void)
 {
@@ -692,8 +699,14 @@ static void test_gzip_front_end(void)
     check(memcmp(&f.data[digits],"001765412153",12) == 0 && memcmp(h1,h2,sizeof(h1)) == 0,
           "gzip + counter 1765412153: midstate + tail = full SHA1 of the modified file");
     check(odometer_agrees(&job,999999990000ull,20000),"gzip odometer = divisions (radix 10, wrap-around)");
+#ifdef __EMSCRIPTEN__
+    // the modified file is still written: the next checks read it back
+    check(write_bytes(tmp_gz,f.data,f.size) == 0,"the modified gzip file is written");
+    printf("  [skip] gzip -t / zcat on the modified file (WebAssembly cannot run other programs)\n");
+#else
     check(write_bytes(tmp_gz,f.data,f.size) == 0 && gzip_ok(tmp_gz,ppm),
           "gzip -t accepts the modified file and zcat gives exactly the original PPM");
+#endif
     free(f.data);
     // the modified file again: our member is reused, nothing is appended
     if(prepare_gzip(tmp_gz,32,&f,&job) == 0)
@@ -727,16 +740,10 @@ static void test_gzip_front_end(void)
     check(all,"gzip: for all 64 alignments of the end of the file, digits at byte 32 and 1 tail chunk");
   }
   // bad files must be rejected
-  FILE *saved = stderr,*null = fopen("/dev/null","w");
-  if(null != NULL)
-    stderr = null;
+  int quiet = quiet_begin();
   int rejected = (prepare_gzip(ppm,32,&f,&job) != 0);
   rejected = rejected && write_bytes(tmp_gz,orig.data,10) == 0 && prepare_gzip(tmp_gz,32,&f,&job) != 0; // too short
-  if(null != NULL)
-  {
-    stderr = saved;
-    fclose(null);
-  }
+  quiet_end(quiet);
   unlink(tmp_gz);
   check(rejected,"rejects a PPM and a 10-byte gzip file");
   free(orig.data);
