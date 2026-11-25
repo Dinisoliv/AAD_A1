@@ -139,6 +139,26 @@ gives 1.23e9, but neon on a performance core gave 1.9e9 (2026-11-23), so macOS p
 efficiency core (threads cannot be pinned on macOS). To do: rerun with no other programs open (Spotify, OrbStack stopped),
 and compare 1 thread of omp with plain neon in the same conditions.
 
+**Quiet rerun (2026-11-25, 18:08..18:35):** Spotify closed, OrbStack stopped, on AC power the whole time, Low Power Mode
+off, nothing else started (the Claude app was open but idle); same command, label `m5-ac-quiet` in `results.csv`. The 3 runs
+of one setting now mostly agree within 5 % (max ~20 %: omp 5 threads 5.0..6.1e9), instead of up to 2x before.
+
+| Threads | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| omp (x neon), attempts/min | 1.80e9 | 2.57e9 | 3.74e9 | 4.03e9 | 5.46e9 | 7.10e9 | 6.94e9 | 6.88e9 | 6.54e9 | 7.08e9 |
+| omp speedup vs 1 thread | 1.00 | 1.43 | 2.08 | 2.24 | 3.04 | 3.95 | 3.86 | 3.83 | 3.64 | 3.94 |
+| omp_scalar, attempts/min | 1.07e9 | 1.75e9 | 1.91e9 | 1.91e9 | 2.45e9 | 3.06e9 | 3.46e9 | 3.70e9 | 4.28e9 | 4.75e9 |
+| omp_scalar speedup | 1.00 | 1.64 | 1.79 | 1.79 | 2.30 | 2.87 | 3.24 | 3.47 | 4.01 | 4.45 |
+
+1 thread of omp vs plain neon (alternating, 2 rounds, 3 x 20 s): neon 1.83e9 / 1.70e9, omp with 1 thread 1.72e9 / 1.21e9:
+usually the same (no OpenMP cost), but one run 30 % lower, consistent with macOS sometimes placing the single thread on an
+efficiency core (threads cannot be pinned on macOS).
+
+Reading: the noisy run above was mostly the background load (1 thread 1.23e9 -> 1.80e9; best 6.35e9 -> 7.10e9). omp stops
+gaining at 6 threads (~7.1e9 = 3.95x one thread, 3.7x one neon core): the 6 efficiency cores add little once every core
+runs vector code, and the chip shares one power/frequency budget. omp_scalar keeps scaling to 10 threads (4.45x) and reaches
+2/3 of omp. Compare the i7-12700H: omp 5.4x at 20 threads (1.62e10). On the M5 the GPU (Metal, ~1.2e11) is ~17x omp.
+
 ### Group 1: Metal engine (Apple M5 GPU, "other framework", 2026-11-25)
 
 **What:** the search on the M5's 10-core GPU with Metal, as an engine (`metal`) of `aad_engines.h`, so `sha1_search`,
@@ -221,7 +241,24 @@ with a `switch`). `METAL_FAST=0` in the environment forces the generic kernel (A
   checks fail (9) and nothing with `METAL_FAST=0`, so the fast kernel is the one used there; 32-bit hits on PPM (1.0 s),
   PDF (`-s 5000000000`, 1.6 s) and GZIP (6.2 s) byte-identical to the final files.
 - Cost: the run-time compile of 16 unrolled copies makes the engine start in ~2 s (once per program).
-- Not redone yet with the fast kernel: the per_thread / group sweep and the 3 x 10 s report benchmark.
+- Not redone yet with the fast kernel: the per_thread / group sweep.
+
+**Report benchmark + energy (fast kernel, 2026-11-25, on AC power, quiet):** `-B 10 -r 3 -m m5-metal-fast -c results.csv`;
+power from `sudo powermetrics --samplers cpu_power,gpu_power -i 1000` (1 sample per second, matched to each benchmark by
+time, first 2 s of each skipped); idle before the runs: CPU 1.2 W, GPU 3.4 W. `powermetrics` gives the chip's own estimate
+(like RAPL / NVML), not a wall meter.
+
+| Format | Attempts/min | GPU W | CPU+GPU W | Attempts/J (GPU) | Attempts/J (CPU+GPU) | s per 32-bit hit |
+|---|---|---|---|---|---|---|
+| PPM | 1.29e11 | 15.6 | 16.4 | 1.37e8 | 1.31e8 | 2.0 |
+| PDF | 1.25e11 | 15.2 | 16.0 | 1.37e8 | 1.30e8 | 2.1 |
+| PNG (generic kernel, CRC) | 1.10e11 | 14.5 | 15.2 | 1.26e8 | 1.21e8 | 2.3 |
+| GZIP | 1.14e11 | 10.8 | 11.9 | 1.75e8 | 1.60e8 | 2.3 |
+
+Reading: per joule the M5 GPU is ahead of the RTX 4090 (~1.0e8 attempts/J GPU, NVML), which is ~20x faster, and ~20x
+ahead of omp on the i7-12700H (5.9e6 attempts/J, CPU package). GZIP drew less GPU power at a similar speed (one run, not
+explained). These are higher than the generic kernel's sustained 8.5..9.2e10 above: the fast kernel, and a cool, quiet
+machine on AC power.
 
 ### Group 1: server + clients (2026-11-23)
 

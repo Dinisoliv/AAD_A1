@@ -43,7 +43,7 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 | 2026-11-24 | Guilherme | Final 32-bit hit files (4 formats); i7-12700H CPU benchmark with energy (OpenMP, CPU energy done) |
 | 2026-11-25 | Dinis | RTX 4090: 32-bit hits on all 4 formats with `cuda`; PNG/GZIP benchmark after the late digits |
 | 2026-11-25 | André | SHA-NI engines (branch `shani`, not merged yet) |
-| 2026-11-25 | Rafael | Server + clients on the new `main` (PNG CRC tables, macOS + Linux clients, stop within one batch); OpenMP on the Mac; Metal engine; edge-of-range engine test; fast Metal kernel |
+| 2026-11-25 | Rafael | Server + clients on the new `main` (PNG CRC tables, macOS + Linux clients, stop within one batch); OpenMP on the Mac; Metal engine; edge-of-range engine test; fast Metal kernel; Metal energy (powermetrics); quiet M5 OpenMP curve |
 
 ## Status
 
@@ -66,7 +66,7 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 | PPM front-end | mandatory | ✅ | Rafael |
 | SIMD engine AVX / NEON | mandatory | ✅ AVX (i7-12700H) · NEON (Apple M5) | Guilherme |
 | SIMD engine AVX2 / AVX-512 | optional | 🔄 AVX2 ✅ · AVX-512 untested (no machine with it) | Guilherme |
-| OpenMP | recommended | ✅ i7-12700H scaling curve with energy · M5 curve preliminary | Guilherme, Rafael |
+| OpenMP | recommended | ✅ scaling curves: i7-12700H (with energy), Apple M5 | Guilherme, Rafael |
 | Server + clients | recommended | 🔄 works (4 formats, macOS + Linux clients); a second real machine to do | Rafael |
 | Other framework | optional | ✅ Metal on the Apple M5 GPU (`make METAL=1`) | Rafael |
 | Energy: CPU | recommended | ✅ RAPL (ThinkPad, i7-12700H) | Rafael, Guilherme |
@@ -95,8 +95,8 @@ PPM (1 tail chunk), median attempts/min; all runs, the other formats and the ene
 | avx2 | i7-12700H | 2.78e9 | 93 | 1.74e6 (CPU) |
 | omp (20 threads x avx2) | i7-12700H | 1.62e10 | 16 | 5.94e6 (CPU) |
 | neon | Apple M5, 1 core | 1.93e9 | 134 | NA |
-| omp (10 threads x neon), preliminary | Apple M5 | 6.35e9 | 41 | NA |
-| metal | Apple M5 GPU | 9.19e10 | 2.8 | NA |
+| omp (6..10 threads x neon) | Apple M5 | 7.10e9 | 36 | NA |
+| metal (fast kernel) | Apple M5 GPU | 1.29e11 | 2.0 | 1.37e8 (GPU) |
 | cuda | RTX 4090 | 2.50e12 | 0.10 | 1.02e8 (GPU) |
 
 ## Unassigned
