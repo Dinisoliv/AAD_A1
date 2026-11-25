@@ -58,6 +58,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | 2026-11-25 | Rafael | Server + clients rebased onto `main` (CUDA, PNG/GZIP front-ends); clients rebuild the per-digit CRC tables; server CSV in the 16-column format; 32-bit PNG hit with 2 clients; CPU name on macOS | `Server + clients: rebuild CRC tables on clients, 16-column CSV, CPU name on macOS` |
 | 2026-11-25 | Rafael | `search_tests`: GZIP check uses `gzip -dc` instead of `zcat` (macOS `zcat FILE` looks for `FILE.Z`) | `search_tests: check GZIP output with gzip -dc instead of zcat` |
 | 2026-11-25 | Rafael | Server + clients across 2 operating systems: Mac server + Mac client + Linux client (container, gcc 14), 32-bit PNG hit; Linux build of `main` checked (89 checks) | `PROGRESS.md: server + clients across macOS and Linux, Linux build checked` |
+| 2026-11-25 | Rafael | Server + clients: a client stops within one engine batch after STOP (SVI, SVJ), not at the end of its range | `sha1_client: stop within one engine batch after STOP` |
 
 ---
 
@@ -439,6 +440,11 @@ machines search them with any engine of `aad_engines.h` and report back. The fir
 - 32 bits, 2 clients on the M5 (neon + scalar): counter 1150101451 in 24.2 s, `shasum` = `c8577147...00000000` (same hit as
   scalar/neon alone); total 2.86e9 attempts/min = 96 % of the clients' sum (1.12e9 + 1.87e9).
 - Known behaviour: a client finishes its current range (≤ ~10 s) before it reads STOP.
+  **Fixed (2026-11-25):** SVI: after each engine batch the client checks the socket with `poll()` (zero timeout); a waiting
+  STOP (or a closed connection) ends the range at once. SVJ: the abandoned range is not reported (the server has stopped).
+  Test (M5, 28 bits, ~10 s ranges, neon + scalar clients): PPM, scalar found the hit and the neon client exited 0.03 s after
+  the server (after 58.7e6 of its 316e6 counters); PNG, neon found it and the scalar client exited 0.01 s after (65.0e6 of
+  189e6). Before: up to ~10 s.
 
 **To do:** run across machines (server on one, clients on the M5 + ThinkPad + Guilherme's PC); the machine name is
 `unknown CPU` on macOS (no `/proc/cpuinfo`), so the CSV shows the client's label to tell machines apart.

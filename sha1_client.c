@@ -4,6 +4,8 @@
 // connects to sha1_server, receives the job as text (SVC), then searches every range the server sends with any engine
 // of aad_engines.h and reports the time it took and the hits; it stops a range early when it finds a hit (SVF: the
 // server stops at the first checked hit, so there is no reason to finish the range)
+// SVI: between engine batches it checks (without waiting) whether a STOP has arrived, so after another client's hit it
+//      stops within one batch instead of at the end of its range; SVJ: the abandoned range is not reported
 //
 // usage: ./sha1_client [-e ENGINE] [-m LABEL] HOST [PORT]      (the server prints the addresses to use)
 //
@@ -16,6 +18,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <signal.h>
+#include <poll.h>
 #include "aad_data_types.h"
 #include "aad_sha1_cpu.h"
 #include "aad_search.h"
@@ -28,6 +31,23 @@ static void usage(const char *program)
 {
   fprintf(stderr,"usage: %s [-e ENGINE] [-m LABEL] HOST [PORT]   (default port %s; LABEL without spaces)\n",program,NET_DEFAULT_PORT);
   exit(1);
+}
+
+// SVI: returns 1 if, without waiting, the server has sent STOP or closed the connection; 0 if nothing has arrived
+// (during a range the server sends nothing else, so any other line is a protocol error and also ends the client)
+static int stop_waiting(net_conn_t *c,char *line,size_t size)
+{
+  struct pollfd p = { c->fd,POLLIN,0 };
+
+  if(poll(&p,1,0) <= 0)
+    return 0;
+  if(net_fill(c) <= 0)
+    return 1;
+  if(net_take_line(c,line,size) == 0)
+    return 0; // only part of a line so far
+  if(strcmp(line,"STOP") != 0)
+    fprintf(stderr,"unexpected line from the server during a range: %.60s\n",line);
+  return 1;
 }
 
 int main(int argc,char **argv)
@@ -93,6 +113,13 @@ int main(int argc,char **argv)
         u64_t step = (count - done < e->batch) ? count - done : e->batch;
         n = e->fn(&job,(u64_t)first + done,step,hits,NET_MAX_HITS);
         done += step;
+        if(n == 0 && done < count && stop_waiting(&c,line,sizeof(line)))
+        { // SVI/SVJ: another client's hit (or the server is gone): leave the range, report nothing
+          printf("range %llu + %llu: stopped by the server after %llu counters (%.2f s)\n",first,count,
+                 (unsigned long long)done,now_seconds() - t0);
+          close(c.fd);
+          return 0;
+        }
       }
       double dt = now_seconds() - t0;
       if(n > NET_MAX_HITS)
