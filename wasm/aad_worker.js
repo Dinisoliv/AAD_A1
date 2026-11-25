@@ -4,9 +4,10 @@
 // messages from the page:
 //   { cmd: 'engines', simd }                           -> { type: 'engines', engines: [ { name, batch } ] }
 //   { cmd: 'init', simd, name, bytes, zeroBits }       -> { type: 'ready', info } or { type: 'error', message }
-//   { cmd: 'run', engine, start, batch, index, workers }
+//   { cmd: 'run', engine, start, batch, index, workers, stopOnHit }
 //       searches batch k of this worker = counters start + (k * workers + index) * batch ... (+ batch - 1), forever;
-//       after each batch -> { type: 'progress', attempts }; on a hit -> { type: 'hit', counter, hex, bytes } and stops
+//       after each batch -> { type: 'progress', attempts }; with stopOnHit (search mode), on a hit ->
+//       { type: 'hit', counter, hex, bytes } and stops; without it (benchmark mode) hits do not stop the run
 //       (the page stops the other workers with terminate(), so the loop needs no stop message)
 //
 
@@ -57,7 +58,7 @@ self.onmessage = async (event) => {
           return;
         }
         self.postMessage({ type: 'progress', attempts: m.batch });
-        if(n > 0)
+        if(n > 0 && m.stopOnHit) // search mode; in benchmark mode the hits are only counted (the run must last its time)
         {
           const counter = M.ccall('aad_hit','number',['number'],[0]);
           const hex = M.ccall('aad_save','string',['number','string'],[counter,'/out']);

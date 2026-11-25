@@ -197,7 +197,7 @@ async function start()
         if(++ready === n)
         { // all ready: start together
           t0 = performance.now();
-          workers.forEach((wk,k) => wk.postMessage({ cmd: 'run',engine,start: 0,batch,index: k,workers: n }));
+          workers.forEach((wk,k) => wk.postMessage({ cmd: 'run',engine,start: 0,batch,index: k,workers: n,stopOnHit: mode === 'search' }));
           timer = setInterval(tick,250);
           $('status').textContent = (mode === 'bench') ? `Benchmark: ${WARMUP_SECONDS} s warm-up, then ${seconds} s` : 'Searching…';
         }
