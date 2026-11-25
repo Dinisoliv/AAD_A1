@@ -1,0 +1,16 @@
+== examples/example_frame_001.ppm
+examples/example_frame_001.ppm: 42 nonce bytes, radix 2, 1 tail chunk per attempt; engine cuda, 32 zero bits, start 0
+hit: counter 1150101451 after 1150101452 attempts in 0.2 s (3.222e+11 attempts/min)
+c8577147ed9038976bfa23b9fba717f600000000  gpu_hits/gpu_example_frame_001.ppm
+== examples/deti_4_2_37_original.pdf
+examples/deti_4_2_37_original.pdf: 12 nonce bytes, radix 10, 1 tail chunk per attempt; engine cuda, 32 zero bits, start 0
+hit: counter 4051364713 after 4051364714 attempts in 0.2 s (1.045e+12 attempts/min)
+f04350e83b1f1bb340ae2c81f7b9b10e00000000  gpu_hits/gpu_deti_4_2_37_original.pdf
+== examples/example_frame_001_original.png
+examples/example_frame_001_original.png: 12 nonce bytes, radix 10, 1 tail chunk per attempt; engine cuda, 32 zero bits, start 0
+hit: counter 10817045105 after 10817045106 attempts in 0.4 s (1.586e+12 attempts/min)
+6abe4da4fab4b2f0562583793bba243b00000000  gpu_hits/gpu_example_frame_001_original.png
+== examples/example_frame_001.ppm.gz
+examples/example_frame_001.ppm.gz: 12 nonce bytes, radix 10, 1 tail chunk per attempt; engine cuda, 32 zero bits, start 0
+hit: counter 11648341971 after 11648341972 attempts in 0.4 s (1.767e+12 attempts/min)
+b7ae6f2a147d456d68a0bd350531f0f300000000  gpu_hits/gpu_example_frame_001.ppm.gz
