@@ -1,0 +1,13 @@
+f04350e83b1f1bb340ae2c81f7b9b10e00000000  gpu_hits/gpu_deti_4_2_37_original.pdf
+c8577147ed9038976bfa23b9fba717f600000000  gpu_hits/gpu_example_frame_001.ppm
+b7ae6f2a147d456d68a0bd350531f0f300000000  gpu_hits/gpu_example_frame_001.ppm.gz
+6abe4da4fab4b2f0562583793bba243b00000000  gpu_hits/gpu_example_frame_001_original.png
+  chunk IDAT at index 789 with data length 31426 (good crc)
+  chunk tEXt at index 32227 with data length 60 [counter|0000000000000000000000000000000000000000010817045105] (good crc)
+  chunk IEND at index 32299 with data length 0 (good crc)
+gzip: valid, same content as the original
+Title:           DETI door
+Creator:         tos
+Producer:        GPL Ghostscript 9.18
+0000000   P   6  \n   1   9   5       1   9   5  \n   2   5   5  \n
+0000017

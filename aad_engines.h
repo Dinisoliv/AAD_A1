@@ -18,6 +18,9 @@
 #ifdef AAD_CUDA
 # include "aad_engine_cuda.h" // only in CUDA builds: make CUDA=1
 #endif
+#ifdef AAD_METAL
+# include "aad_engine_metal.h" // only in Metal builds (macOS): make METAL=1
+#endif
 
 typedef struct
 {
@@ -68,6 +71,9 @@ static const engine_info_t engines[] =
 #endif
 #ifdef AAD_CUDA
   { "cuda", search_cuda, CUDA_BATCH },
+#endif
+#ifdef AAD_METAL
+  { "metal", search_metal, METAL_BATCH },
 #endif
 };
 
