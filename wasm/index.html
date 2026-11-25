@@ -97,6 +97,7 @@
       <button class="secondary" id="copy" disabled>Copy as CSV</button>
       <span class="muted" id="copied"></span>
     </div>
+    <textarea id="csv" readonly rows="6" style="display:none;width:100%;margin-top:10px;font:12px ui-monospace,monospace;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px"></textarea>
   </fieldset>
 
   <p class="muted" id="device"></p>
@@ -264,8 +265,13 @@ $('copy').onclick = async () => {
   for(const r of results)
     lines.push([r.date,q(r.label),q(navigator.userAgent + ' (' + CORES + ' cores)'),r.engine,r.workers,r.file,r.bits,r.mode,
                 r.seconds.toFixed(3),r.attempts,Math.round(r.rate),q(r.result)].join(','));
-  try { await navigator.clipboard.writeText(lines.join('\n') + '\n'); $('copied').textContent = 'Copied.'; }
-  catch(e) { $('copied').textContent = 'Copy failed (the clipboard needs https or localhost); the rows are in the console.'; console.log(lines.join('\n')); }
+  const text = lines.join('\n') + '\n';
+  $('csv').value = text; // always shown too: on a phone (http://<PC IP>:8000) the clipboard is not allowed
+  $('csv').style.display = 'block';
+  try { await navigator.clipboard.writeText(text); $('copied').textContent = 'Copied (also shown below).'; }
+  catch(e) { $('copied').textContent = 'The clipboard needs https or localhost: select the text below and copy it.'; }
+  $('csv').focus();
+  $('csv').select();
 };
 </script>
 </body>
