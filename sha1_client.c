@@ -19,6 +19,7 @@
 #include "aad_data_types.h"
 #include "aad_sha1_cpu.h"
 #include "aad_search.h"
+#include "aad_file_core.h" // job_prepare_crc_digits() (NC)
 #include "aad_engines.h"
 #include "aad_bench.h"
 #include "aad_net.h"
@@ -76,9 +77,11 @@ int main(int argc,char **argv)
         fprintf(stderr,"bad JOB line from the server\n");
         break;
       }
+      job_prepare_crc_digits(&job); // NC: the per-digit CRC tables are rebuilt here, not sent
       have_job = 1;
       printf("job: %d nonce bytes, radix %d, %d tail chunk%s per attempt, %d zero bits%s\n",job.nonce_len,job.radix,
-             job.n_tail_chunks,(job.n_tail_chunks == 1) ? "" : "s",job.zero_bits,(job.crc_pos >= 0) ? ", PNG CRC" : "");
+             job.n_tail_chunks,(job.n_tail_chunks == 1) ? "" : "s",job.zero_bits,
+             (job.crc_pos < 0) ? "" : job.crc_fast ? ", CRC (per-digit tables)" : ", CRC (byte by byte)");
     }
     else if(have_job && sscanf(line,"RANGE %llu %llu",&first,&count) == 2)
     {

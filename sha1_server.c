@@ -246,10 +246,12 @@ static void report(const char *file_name,const search_job_t *job,const char *lab
   FILE *fp = NULL;
 
   strftime(date,sizeof(date),"%Y-%m-%d %H:%M",localtime(&now));
+  if(csv_name != NULL)
+    csv_upgrade_header(csv_name); // same file format as sha1_search -B (aad_bench.h)
   if(csv_name != NULL && (fp = fopen(csv_name,"a")) == NULL)
     fprintf(stderr,"cannot write \"%s\" (does its folder exist?)\n",csv_name);
-  if(fp != NULL && ftell(fp) == 0) // new file: the same header as sha1_search -B
-    fprintf(fp,"date,label,machine,engine,file,tail_chunks,zero_bits,seconds,attempts,attempts_per_min,hits,energy_J,attempts_per_J\n");
+  if(fp != NULL && ftell(fp) == 0)
+    fprintf(fp,"%s\n",BENCH_CSV_HEADER);
   printf("\nper client (attempts/min while searching):\n");
   for(int i = 0;i < n_stats;i++)
   {
@@ -259,7 +261,7 @@ static void report(const char *file_name,const search_job_t *job,const char *lab
     printf("  %-14s %-10s %.4g attempts in %.1f s: %.4g attempts/min  (%s)\n",s->label,s->engine,(double)s->attempts,
            s->busy,per_min,s->machine);
     if(fp != NULL)
-      fprintf(fp,"%s,%s,\"%s\",%s,%s,%d,%d,%.3f,%llu,%.0f,%d,NA,NA\n",date,s->label,s->machine,s->engine,file_name,
+      fprintf(fp,"%s,%s,\"%s\",%s,%s,%d,%d,%.3f,%llu,%.0f,%d,NA,NA,NA,NA,NA\n",date,s->label,s->machine,s->engine,file_name,
               job->n_tail_chunks,job->zero_bits,s->busy,(unsigned long long)s->attempts,per_min,s->hits);
   }
   double per_min = (wall > 0.0) ? 60.0 * (double)total / wall : 0.0;
@@ -267,7 +269,7 @@ static void report(const char *file_name,const search_job_t *job,const char *lab
          (n_stats == 1) ? "" : "s",per_min);
   if(fp != NULL)
   {
-    fprintf(fp,"%s,%s,\"%d clients\",net,%s,%d,%d,%.3f,%llu,%.0f,%d,NA,NA\n",date,label,n_stats,file_name,
+    fprintf(fp,"%s,%s,\"%d clients\",net,%s,%d,%d,%.3f,%llu,%.0f,%d,NA,NA,NA,NA,NA\n",date,label,n_stats,file_name,
             job->n_tail_chunks,job->zero_bits,wall,(unsigned long long)total,per_min,found);
     fclose(fp);
   }

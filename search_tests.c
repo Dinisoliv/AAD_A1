@@ -16,7 +16,8 @@
 //   6. engines (R1)  every engine in aad_engines.h finds EXACTLY the same hits as the scalar engine,
 //                    (in any order: SIMD lanes and GPU threads report hits out of order),
 //                    and every scalar hit is checked with a full SHA1 of the modified file
-//   7. server + clients  the job as text (job_to_text -> job_from_text) gives the same job; bad lines are rejected
+//   7. server + clients  the job as text (job_to_text -> job_from_text, + rebuilt CRC tables) gives the same job;
+//                    bad lines are rejected
 //
 // a new engine is tested just by adding it to aad_engines.h and running this program again
 //
@@ -296,26 +297,35 @@ static void check_job_text(const search_job_t *job,const char *name)
   static char text[NET_LINE_MAX];
   static search_job_t back;
   char what[200];
-  int ok = job_to_text(job,text,sizeof(text)) == 0 && job_from_text(text,&back) == 0 &&
-           back.n_tail_chunks == job->n_tail_chunks && back.nonce_pos == job->nonce_pos && back.nonce_len == job->nonce_len &&
+  int ok = job_to_text(job,text,sizeof(text)) == 0 && job_from_text(text,&back) == 0;
+  if(ok)
+    job_prepare_crc_digits(&back); // NC: the client rebuilds the per-digit CRC tables, they are not sent
+  ok = ok && back.n_tail_chunks == job->n_tail_chunks && back.nonce_pos == job->nonce_pos && back.nonce_len == job->nonce_len &&
            back.radix == job->radix && back.zero_bits == job->zero_bits && back.crc_pos == job->crc_pos &&
            (job->crc_pos < 0 || (back.crc_from == job->crc_from && back.crc_init == job->crc_init)) &&
            memcmp(back.midstate,job->midstate,sizeof(job->midstate)) == 0 &&
            memcmp(back.tail,job->tail,(size_t)(16 * job->n_tail_chunks) * sizeof(u32_t)) == 0 &&
-           memcmp(back.nonce_base,job->nonce_base,(size_t)job->nonce_len) == 0;
-  for(u64_t counter = 1000000u;ok && counter < 1001000u;counter++)
-  { // the engines only see the job: the same hash for every counter means the client searches exactly like the server
-    u32_t t1[MAX_TAIL_CHUNKS * 16],t2[MAX_TAIL_CHUNKS * 16],h1[5],h2[5];
-    memcpy(t1,job->tail,sizeof(t1));
-    memcpy(t2,back.tail,sizeof(t2));
-    write_nonce(job,t1,counter);
-    write_nonce(&back,t2,counter);
+           memcmp(back.nonce_base,job->nonce_base,(size_t)job->nonce_len) == 0 &&
+           back.crc_fast == job->crc_fast &&
+           (!job->crc_fast || (back.crc_const == job->crc_const &&
+                               memcmp(back.crc_digit,job->crc_digit,(size_t)(job->nonce_len * job->radix) * sizeof(u32_t)) == 0));
+  // the engines only see the job: the same hash for every counter means the client searches exactly like the server
+  // (write_nonce once, then the odometer, which has its own CRC update when the per-digit tables are used)
+  u32_t t1[MAX_TAIL_CHUNKS * 16],t2[MAX_TAIL_CHUNKS * 16],h1[5],h2[5];
+  memcpy(t1,job->tail,sizeof(t1));
+  memcpy(t2,back.tail,sizeof(t2));
+  write_nonce(job,t1,999999u);
+  write_nonce(&back,t2,999999u);
+  for(int step = 0;ok && step < 1000;step++)
+  {
+    next_nonce(job,t1);
+    next_nonce(&back,t2);
     job_hash(job,t1,h1);
     job_hash(&back,t2,h2);
     ok = (memcmp(h1,h2,sizeof(h1)) == 0);
   }
-  snprintf(what,sizeof(what),"%s: job -> text (%d characters) -> job, same fields and same hashes for 1000 counters",
-           name,(int)strlen(text));
+  snprintf(what,sizeof(what),"%s: job -> text (%d characters) -> job, same fields%s and same hashes for 1000 counters",
+           name,(int)strlen(text),job->crc_fast ? " and CRC tables" : "");
   check(ok,what);
 }
 
@@ -871,13 +881,14 @@ static void test_engines(void)
 
 static void test_job_text(void)
 {
-  static const char *files[] = { "examples/example_frame_001.ppm",small_ppm,"examples/deti_4_2_37_original.pdf" };
+  static const char *files[] = { "examples/example_frame_001.ppm",small_ppm,"examples/deti_4_2_37_original.pdf",
+                                 "examples/example_frame_001_original.png","examples/example_frame_001.ppm.gz" };
   static char text[NET_LINE_MAX],bad[NET_LINE_MAX];
   file_buf_t f;
   search_job_t job,back;
 
   section("7. server + clients: the job as text (SVC)");
-  for(int i = 0;i < 3;i++)
+  for(int i = 0;i < 5;i++)
     if(prepare_file(files[i],32,&f,&job) == 0)
     {
       check_job_text(&job,files[i]);

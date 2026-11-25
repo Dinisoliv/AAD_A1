@@ -55,6 +55,8 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | 2026-11-24 | André | Group 2 (Dinis's suggestion): PNG and GZIP digits at the LATEST position that fits 1 tail chunk (byte 27 / 32 instead of 0), so the CUDA fast kernels precompute ~8 more SHA1 rounds; RTX 5060 Laptop: PNG +4..5 %, GZIP +6 % | `Put PNG and GZIP digits as late as possible in their chunk` (branch `late-digits`) |
 | 2026-11-24 | Guilherme | Final 32-bit hit files for all 4 formats in `examples/` (omp, i7-12700H), checked against the assignment PDF; PDF hit is our own (no longer the teacher's); 24-bit test PPM replaced | `Add 32-bit hits for PDF, PNG, PPM and GZIP (omp engine)` |
 | 2026-11-24 | Guilherme | Group 1: CPU benchmark with RAPL energy, 5 engines x 4 formats + OpenMP scaling (i7-12700H, throughput-performance); OpenMP and CPU energy done | `Add i7-12700H CPU benchmark with energy` |
+| 2026-11-25 | Rafael | Server + clients rebased onto `main` (CUDA, PNG/GZIP front-ends); clients rebuild the per-digit CRC tables; server CSV in the 16-column format; 32-bit PNG hit with 2 clients; CPU name on macOS | `Server + clients: rebuild CRC tables on clients, 16-column CSV, CPU name on macOS` |
+| 2026-11-25 | Rafael | `search_tests`: GZIP check uses `gzip -dc` instead of `zcat` (macOS `zcat FILE` looks for `FILE.Z`) | `search_tests: check GZIP output with gzip -dc instead of zcat` |
 
 ---
 
@@ -302,7 +304,7 @@ make bench LABEL=thinkpad              # 3 x 60 s scalar benchmark -> results.cs
 | SIMD engine AVX / NEON | mandatory | ✅ AVX · ✅ NEON (run and tested on an Apple M5, 2026-11-22) | Guilherme | `aad_engine_simd.h`; avx 1.47x scalar on PPM (i7-12700H, 3 x 10 s, 2026-11-24); neon 1.77x scalar (Apple M5, 5 s runs) |
 | SIMD engine AVX2 / AVX-512 | optional | 🔄 AVX2 ✅ · AVX-512 needs a machine with it (i7-12700H has no `avx512f`) | Guilherme | same macro; avx2 2.51x scalar on PPM (3 x 10 s) |
 | OpenMP | recommended | ✅ engine, scaling curve with energy (2026-11-24) | Guilherme | `aad_engine_openmp.h`; 20 threads = 5.4x one thread, 14.6x scalar, 8.5x scalar attempts/J |
-| Server + clients | recommended | 🔄 works with 2 clients on one machine; test across machines (M5 + ThinkPad) to do | Rafael | `sha1_server.c`, `sha1_client.c`, `aad_net.h`; 2 clients = 96 % of their summed speed |
+| Server + clients | recommended | 🔄 works with 2 clients on one machine, all 4 formats; test across machines (M5 + ThinkPad) to do | Rafael | `sha1_server.c`, `sha1_client.c`, `aad_net.h`; 2 clients = 96..99 % of their summed speed |
 | Other framework | optional | ⬜ | | |
 | Energy: CPU | recommended | ✅ | Rafael + Guilherme | RAPL: scalar on ThinkPad; all 5 CPU engines x 4 formats on the i7-12700H (2026-11-24) |
 
@@ -439,6 +441,28 @@ machines search them with any engine of `aad_engines.h` and report back. The fir
 
 **To do:** run across machines (server on one, clients on the M5 + ThinkPad + Guilherme's PC); the machine name is
 `unknown CPU` on macOS (no `/proc/cpuinfo`), so the CSV shows the client's label to tell machines apart.
+
+**Update (2026-11-25), after `main` gained the CUDA engine and the PNG/GZIP front-ends:**
+- The server + clients commit was rebased onto `main` (decision MA: rebase, it was never pushed); conflicts in `.gitignore`,
+  `makefile`, `search_tests.c` and this file were resolved by keeping both sides.
+- NC: the job gained per-digit CRC tables (J2/J3: `crc_fast`, `crc_const`, `crc_digit[]`). They are not sent: the client
+  calls `job_prepare_crc_digits()` (the same function the front-ends use) after `job_from_text()`. Without this the clients
+  were still correct but used the slower byte-by-byte CRC.
+- Section 7 of `search_tests` also covers the PNG and GZIP front-end jobs, compares the rebuilt CRC tables, and walks 1000
+  counters with the odometer (`next_nonce`, which has its own CRC update with the tables). Checked on purpose: no rebuild →
+  FAIL; a wrong entry the counters use → FAIL (an entry they never use, e.g. digit 3 of the first byte, is caught only by
+  the table comparison). `make test` → `ALL 69 CHECKS PASSED` on the M5.
+- Server CSV: same 16 columns as `sha1_search -B` now (`BENCH_CSV_HEADER`, `csv_upgrade_header()` from `aad_bench.h`).
+- macOS machine name: `machine_name()` (`aad_bench.h`) reads `machdep.cpu.brand_string` with `sysctlbyname()` when there is
+  no `/proc/cpuinfo` → `Apple M5 (10 cores)` in `sha1_search -B`, the client and the server CSV. Linux code unchanged.
+- 24 bits, server + neon + scalar clients: PNG → counter 23543423, GZIP → counter 20223276, both byte-identical to the
+  `sha1_search` output; PNG: `parse_png` good CRC on every chunk (client used the per-digit tables); GZIP: `gzip -t` OK and
+  `gzip -dc` gives the original PPM.
+- 32 bits, PNG, 2 clients on the M5 (on battery, Low Power Mode off): counter 10888326809 in 225.1 s (unlucky: 2.5x the
+  expected attempts), `parse_png` good CRC, total 2.84e9 attempts/min = 99.6 % of the clients' sum (1.78e9 + 1.08e9).
+- Hit order (SVF): the saved hit is the first one REPORTED, not the smallest counter. In this run the neon client also found
+  10817045105 (Guilherme's `omp` hit, the smallest), 7.4 s into its range, but the scalar client reached 10888326809 only
+  1.7 s into its own range and reported first. Both are valid 32-bit hits; no range was skipped (client logs checked).
 
 **M5 speed note:** the same programs ran 2.2–2.6x faster during these tests (scalar 1.13e9, neon 1.93e9 attempts/min,
 `-B 3 -r 3`, on battery, Low Power Mode off) than in the 2026-11-22 runs and the PPM run of this morning (power state not
@@ -695,6 +719,7 @@ Search runs:
 | 2026-11-23 | Apple M5 (10 cores) | neon | `example_frame_001.ppm` (1 tail chunk) | 32 | 1,150,101,452 | 79.6 s | 8.7e8 | hit, counter 1150101451, SHA1 `c8577147ed9038976bfa23b9fba717f600000000` (= scalar's) |
 
 | 2026-11-23 | Apple M5, server + 2 clients (neon + scalar) | net | `example_frame_001.ppm` (1 tail chunk) | 32 | 1,153,241,862 | 24.2 s | 2.9e9 | hit, counter 1150101451 (found by the neon client), SHA1 `c8577147ed9038976bfa23b9fba717f600000000` |
+| 2026-11-25 | Apple M5, server + 2 clients (neon + scalar) | net | `example_frame_001_original.png` (1 tail chunk) | 32 | 10,634,553,444 | 225.1 s | 2.8e9 | hit, counter 10888326809 (found by the scalar client), SHA1 `ae52cb7a49ac53269340b4a2768b69ef00000000` |
 
 Reproduce instantly: `./sha1_search -s 1150101451 examples/example_frame_001.ppm`.
 Expected time per 32-bit hit at this speed: 2^32 / (7.2e8 / 60) ≈ 6 minutes (this run was lucky).

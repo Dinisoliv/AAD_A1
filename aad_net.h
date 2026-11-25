@@ -171,6 +171,8 @@ static int net_read_line(net_conn_t *c,char *line,size_t size)
 //   numbers in decimal, crc_init / midstate / tail words as 8 hex digits, nonce_base as 2 hex digits per byte (no spaces)
 //
 // tail_file_offset and tail_file_size are not sent: only apply_counter() (on the server) uses them
+// NC: the per-digit CRC tables (crc_fast, crc_const, crc_digit[]) are not sent either: the client rebuilds them from the
+//     fields above with job_prepare_crc_digits(), the same function the front-ends use
 //
 
 __attribute__((unused))
