@@ -95,6 +95,14 @@ SEARCH_LIBS    += -lcuda
 SEARCH_HEADERS += aad_engine_cuda.h aad_cuda_utilities.h search_cuda_kernel.cubin
 endif
 
+# Metal engine (Group 1, other framework), macOS only: make METAL=1 ...  (MTD; run make clean after switching it on or off)
+# the kernel is compiled when the engine starts, from aad_search_metal_kernel.metal + aad_data_types.h + aad_sha1.h (MTA, MTC)
+ifdef METAL
+SEARCH_CFLAGS  += -DAAD_METAL
+SEARCH_LIBS    += aad_engine_metal.o -framework Metal -framework Foundation
+SEARCH_HEADERS += aad_engine_metal.h aad_engine_metal.o
+endif
+
 LABEL      = $(shell hostname)
 ENGINE     = scalar
 BENCH_FILE = examples/example_frame_001.ppm
@@ -109,6 +117,10 @@ sha1_search:	sha1_search.c $(SEARCH_HEADERS)
 
 search_tests:	search_tests.c $(SEARCH_HEADERS)
 	cc $(SEARCH_CFLAGS) $< -o $@ $(SEARCH_LIBS)
+
+# Metal engine host code (Objective-C), only used by make METAL=1
+aad_engine_metal.o:	aad_engine_metal.m aad_engine_metal.h aad_search.h aad_png_crc.h aad_data_types.h makefile
+	cc -fobjc-arc -Wall -Wextra -Wshadow -Werror -O2 -c $< -o $@
 
 # server + clients (Group 1): ./sha1_server FILE on one machine, ./sha1_client -e ENGINE HOST on any number of others
 sha1_server:	sha1_server.c $(SEARCH_HEADERS)
@@ -203,6 +215,7 @@ clean:
 	rm -f a.out
 	rm -f sha1_search search_tests sha1_file test_midstate test_nonce sha1_server sha1_client
 	rm -f cuda_step1 cuda_step2 cuda_tune search_cuda_kernel.cubin
+	rm -f aad_engine_metal.o
 
 
 #

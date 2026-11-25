@@ -14,7 +14,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | Part | Done | In progress | Todo | Who |
 |---|---|---|---|---|
 | Common part | ✅ 6 of 6 tasks | 0 | 0 | Rafael |
-| Group 1: CPU SIMD line | 5 of 8 (PDF, PPM, AVX/NEON, OpenMP, CPU energy) | 2 (AVX-512 untested; server + clients: across machines to do) | 1 | Rafael + Guilherme |
+| Group 1: CPU SIMD line | 6 of 8 (PDF, PPM, AVX/NEON, OpenMP, CPU energy, other framework: Metal) | 2 (AVX-512 untested; server + clients: across machines to do) | 0 | Rafael + Guilherme |
 | Group 2: GPU line | 5 of 8 (PNG front-end, GZIP extra file type, CUDA engine, CUDA tuning, GPU energy: branch `cuda-engine`, PR into `main`) | 0 | 3 | Dinis + André |
 | Unassigned | 0 of 2 | 0 | 2 | |
 | Planning | work plan + ideas list | | | Dinis |
@@ -59,6 +59,8 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | 2026-11-25 | Rafael | `search_tests`: GZIP check uses `gzip -dc` instead of `zcat` (macOS `zcat FILE` looks for `FILE.Z`) | `search_tests: check GZIP output with gzip -dc instead of zcat` |
 | 2026-11-25 | Rafael | Server + clients across 2 operating systems: Mac server + Mac client + Linux client (container, gcc 14), 32-bit PNG hit; Linux build of `main` checked (89 checks) | `PROGRESS.md: server + clients across macOS and Linux, Linux build checked` |
 | 2026-11-25 | Rafael | Server + clients: a client stops within one engine batch after STOP (SVI, SVJ), not at the end of its range | `sha1_client: stop within one engine batch after STOP` |
+| 2026-11-25 | Rafael | Group 1: OpenMP on the Mac (Homebrew libomp): build path tested (89 checks), 32-bit `omp` hits, scaling curve 1..10 threads on the M5 | `Add Metal engine for the Apple GPU (make METAL=1), OpenMP on the Mac, M5 results` |
+| 2026-11-25 | Rafael | Group 1, other framework: Metal engine on the Apple M5 GPU (`make METAL=1`): 99 checks, 32-bit hits on all 4 formats, tuning sweep, 3 x 10 s benchmark | `Add Metal engine for the Apple GPU (make METAL=1), OpenMP on the Mac, M5 results` |
 
 ---
 
@@ -307,7 +309,7 @@ make bench LABEL=thinkpad              # 3 x 60 s scalar benchmark -> results.cs
 | SIMD engine AVX2 / AVX-512 | optional | 🔄 AVX2 ✅ · AVX-512 needs a machine with it (i7-12700H has no `avx512f`) | Guilherme | same macro; avx2 2.51x scalar on PPM (3 x 10 s) |
 | OpenMP | recommended | ✅ engine, scaling curve with energy (2026-11-24) | Guilherme | `aad_engine_openmp.h`; 20 threads = 5.4x one thread, 14.6x scalar, 8.5x scalar attempts/J |
 | Server + clients | recommended | 🔄 works with 2 clients, all 4 formats, macOS + Linux clients (container on the M5); test with a second real machine to do | Rafael | `sha1_server.c`, `sha1_client.c`, `aad_net.h`; 2 clients = 96..99 % of their summed speed |
-| Other framework | optional | ⬜ | | |
+| Other framework | optional | ✅ Metal on the Apple M5 GPU (`make METAL=1`, engine `metal`) | Rafael | `aad_search_metal_kernel.metal`, `aad_engine_metal.m`; 32-bit hits on all 4 formats; 8.5..9.2e10 attempts/min = ~14x `omp` (10 CPU cores) on the same chip |
 | Energy: CPU | recommended | ✅ | Rafael + Guilherme | RAPL: scalar on ThinkPad; all 5 CPU engines x 4 formats on the i7-12700H (2026-11-24) |
 
 ### Group 1: SIMD engines (avx, avx2, avx512f, neon)
@@ -402,6 +404,102 @@ Reading: 1 thread = the plain avx2 engine (no OpenMP overhead); best = 2.6e8/s =
 (≈ 17 s per 32-bit hit). Far from 20x: the laptop lowers its clock as more cores are busy (power limit), E-cores are slower,
 and the 2nd thread of a P-core shares its SIMD units. To do: `make scaling` with RAPL readable (watts, attempts/J per thread count),
 on AC power, with the power profile recorded.
+
+### Group 1: OpenMP on the Mac (Apple M5, Homebrew libomp, 2026-11-25)
+
+**What:** the macOS OpenMP path of the makefile (Homebrew `libomp`, untested until now) and a scaling curve on the M5
+(4 performance + 6 efficiency cores), to compare with the i7-12700H curve above.
+
+**Build:** with `brew install libomp`, `make` uses `-Xpreprocessor -fopenmp -I/opt/homebrew/opt/libomp/include` and
+`-L/opt/homebrew/opt/libomp/lib -lomp` (`otool -L sha1_search` shows `libomp.dylib`); no warnings; `make test` →
+`ALL 89 CHECKS PASSED` (4 engines: scalar, neon, omp, omp_scalar; same as the Linux build), so `omp` = threads x neon.
+
+**32-bit hits with `omp` (10 threads, on AC power, Low Power Mode off):** PPM → counter 1150101451 in 7.1 s (9.7e9 attempts/min);
+PNG → counter 10817045105 in 90.8 s (7.1e9 attempts/min); both output files byte-identical to the final files in `examples/`.
+
+**Scaling curve, PRELIMINARY** (`make scaling LABEL=m5-ac ENGINE=... THREADS="1 2 3 4 5 6 7 8 9 10"`, `example_frame_001.ppm`, 3 x 20 s
+per thread count, median, on AC power, Low Power Mode off; threads cannot be pinned on macOS; raw data in `results.csv`,
+labels `m5-ac-tN`):
+
+| Threads | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| omp (x neon), attempts/min | 1.23e9 | 1.53e9 | 2.35e9 | 3.02e9 | 3.68e9 | 4.51e9 | 5.31e9 | 5.15e9 | 6.33e9 | 6.35e9 |
+| omp speedup vs 1 thread | 1.00 | 1.25 | 1.92 | 2.46 | 3.00 | 3.68 | 4.33 | 4.20 | 5.16 | 5.18 |
+| omp_scalar, attempts/min | 9.57e8 | 1.35e9 | 1.73e9 | 1.98e9 | 1.86e9 | 1.36e9 | 2.31e9 | 2.17e9 | 2.55e9 | 1.74e9 |
+| omp_scalar speedup | 1.00 | 1.41 | 1.81 | 2.07 | 1.95 | 1.42 | 2.42 | 2.27 | 2.66 | 1.82 |
+
+Reading: **not report quality**. Other programs used ~1.3 cores during the runs (Spotify ~31 % + audio ~8 %, WindowServer
+~29 %, the Claude app ~38 %; OrbStack's VM also running), and the 3 runs of one setting differ a lot: omp_scalar at 10 threads
+1.74e9 / 1.37e9 / 2.74e9, at 6 threads 1.27e9 / 1.55e9 / 1.36e9; omp at 8 threads 4.42e9 / 5.15e9 / 5.70e9. Noise alone does
+not explain the low scaling (omp 5.2x and omp_scalar 1.8x at 10 threads, against 5.4x / 5.7x on the i7-12700H): 1 omp thread
+gives 1.23e9, but neon on a performance core gave 1.9e9 (2026-11-23), so macOS probably ran the single thread on an
+efficiency core (threads cannot be pinned on macOS). To do: rerun with no other programs open (Spotify, OrbStack stopped),
+and compare 1 thread of omp with plain neon in the same conditions.
+
+### Group 1: Metal engine (Apple M5 GPU, "other framework", 2026-11-25)
+
+**What:** the search on the M5's 10-core GPU with Metal, as an engine (`metal`) of `aad_engines.h`, so `sha1_search`,
+`search_tests`, the benchmark and the server + clients use it like any other engine. macOS only; built with `make METAL=1`
+(a plain `make` is unchanged: 4 engines, 89 checks, same Linux command line).
+
+**How:**
+- `aad_search_metal_kernel.metal`: `metal_search_kernel`, the same design as Dinis's `search_cuda_kernel` (CUDA step 2):
+  thread n searches `per_thread` consecutive counters, `write_nonce()` once then `next_nonce()`; SHA1 with the teacher's
+  `SHA1_UPDATE` macro (`ROTATE` = Metal's `rotate()`); hits with `atomic_fetch_add` (at most 256 stored per launch, all counted);
+  any file type, PNG CRC included (byte by byte or with the per-digit tables).
+- `aad_engine_metal.m` (Objective-C, the only non-C file): `search_metal()` with the engine signature; first call: reads
+  `aad_data_types.h` + `aad_sha1.h` + the `.metal` file from the current folder, compiles them as one text, checks the job
+  layout, creates shared buffers (unified memory: no copies); every call: copies the job only if it changed, launches of at
+  most 2^28 counters, waits, collects the hits and sorts them.
+- `aad_engine_metal.h`: `METAL_PER_THREAD` (1024), `METAL_GROUP` (64), `METAL_MAX_LAUNCH` (2^28), `METAL_BATCH` (2^30).
+- makefile: `METAL=1` adds `-DAAD_METAL`, links `aad_engine_metal.o -framework Metal -framework Foundation`; rule for the `.o`
+  (`cc -fobjc-arc`, same strict warnings); `make clean` removes it. `aad_engines.h`: one `#include` and one line.
+
+**Decisions:**
+- MTA: the kernel is compiled at run time (`newLibraryWithSource`), so the Command Line Tools are enough (no Xcode, no offline
+  `metal` compiler).
+- MTB: a prototype showed that Metal rejects pointers without an address space ("pointer type must have explicit address
+  space qualifier"), so the helpers of `aad_search.h` (`tail_set_byte`, `tail_get_byte`, `hit_mask`, `update_tail_crc`,
+  `write_nonce`, `next_nonce`) are copied into the kernel with `thread` / `constant` added; `aad_search.h` is untouched.
+  The copy of `search_job_t` is checked at start-up: `metal_layout_kernel` reports `sizeof` and every field offset as Metal
+  sees them, the host compares them with `offsetof()` in C and stops with a message if any differs.
+- MTC: the run-time compiler cannot `#include` our files, so the host joins `aad_data_types.h`, `aad_sha1.h` and the kernel
+  into one text (both headers are only typedefs and macros; their NEON part is skipped on the GPU).
+- MTD: `make METAL=1`, like Dinis's `make CUDA=1`. MTE: the generic kernel first (any format), no fast 1-chunk kernel yet.
+
+**Test:**
+- `make METAL=1 && make test` → `ALL 99 CHECKS PASSED`: `metal` finds exactly the same hits as scalar on the 2 PPMs, the PDF,
+  the PNG and the GZIP, also on the awkward range (1000003 counters from 777).
+- Checked on purpose with changed copies of the `.metal` file: a wrong `rotate` → every metal check fails; `nonce_pos` and
+  `nonce_len` swapped in the Metal struct → the engine stops at start-up ("job layout differs from C at check 5 (Metal 296,
+  C 292)"); a kernel that skips the first counter of every thread → caught, but by only 1 check (a hit has to fall on a thread's
+  first counter), so this kind of error is caught by luck, not by design.
+- 32-bit hits (on AC power): PPM → 1150101451 in 1.2 s, PDF (`-s 5000000000`) → 7403127615 in 1.7 s, PNG → 10817045105 in 6.3 s,
+  GZIP → 11648341971 in 6.2 s; all 4 output files byte-identical to the final files in `examples/`.
+
+**Tuning** (PPM, 3 x 2 s per configuration, attempts/min; one run of the sweep, ~5 min of continuous load):
+
+| per_thread \ group | 64 | 128 | 256 | 512 | 1024 |
+|---|---|---|---|---|---|
+| 32 | 5.90e10 | 5.94e10 | 5.94e10 | 5.72e10 | 5.51e10 |
+| 64 | 7.11e10 | 6.97e10 | 6.82e10 | 6.70e10 | 6.51e10 |
+| 128 | 7.36e10 | 7.60e10 | 7.46e10 | 7.11e10 | 7.30e10 |
+| 256 | 7.97e10 | 7.56e10 | 7.93e10 | 8.17e10 | 8.25e10 |
+| 512 | 8.68e10 | 8.73e10 | 8.68e10 | 8.66e10 | 8.60e10 |
+| 1024 | **8.83e10** | 8.82e10 | 8.82e10 | 8.52e10 | 8.77e10 |
+| 4096 | 8.74e10 | 8.70e10 | 8.42e10 | 8.08e10 | 8.06e10 |
+
+Counters per thread matter (each thread pays `write_nonce`, with divisions, once), the group size only a few %. Back to back
+(alternating, 2 rounds, 3 x 3 s): PPM 1024/64 = 9.1..9.2e10 vs 256/256 = 8.4..8.7e10 (+6 %), PNG the same for all (~8.8e10).
+New defaults: 1024 counters per thread, 64 per group. The first, cold quick runs gave 1.1e11; under sustained load the chip
+settles ~20 % lower, so the numbers below are the sustained ones.
+
+**Benchmark** (`-B 10 -r 3 -m m5-metal -c results.csv`, on AC power, median): PPM 9.19e10, PDF 8.92e10, PNG 8.46e10,
+GZIP 8.88e10 attempts/min (≈ 1.5e9 attempts/s, 2.8 s per 32-bit hit). On the same chip: ~14x `omp` on all 10 CPU cores
+(6.3e9, preliminary), ~48x one neon core (1.9e9). Energy: not measured (macOS needs `sudo powermetrics`).
+
+**To do (optional):** a fast kernel for 1 tail chunk (like CUDA step 5: precompute the rounds before the first changing word,
+skip the last 4 rounds); energy with `powermetrics`.
 
 ### Group 1: server + clients (2026-11-23)
 
@@ -575,7 +673,7 @@ compiler in the makefile). Not fixed yet.
 With Homebrew `libomp` (`brew install libomp`) it builds OpenMP as `-Xpreprocessor -fopenmp` + `-lomp`; without it,
 `-fopenmp` is removed and the `omp` engines are left out (they are already behind `#ifdef _OPENMP`). On Linux nothing changes:
 `make -n` gives the same `cc` commands as before. Plain `make` and `make test` now work on the M5 (`ALL 39 CHECKS PASSED`).
-Not tested yet: the `libomp` path (not installed on the M5).
+Not tested yet: the `libomp` path (not installed on the M5). **Tested 2026-11-25** (see Group 1: OpenMP on the Mac).
 
 **Test:** `ALL 39 CHECKS PASSED` (scalar + neon: neon = scalar on the 1-chunk PPM, the 2-chunk PPM and the PDF, also on the
 awkward range of 1000003 counters from 777). `./sha1_search -e neon -z 24 examples/example_frame_001.ppm` → counter 5302264
@@ -742,6 +840,10 @@ Search runs:
 | 2026-11-23 | Apple M5, server + 2 clients (neon + scalar) | net | `example_frame_001.ppm` (1 tail chunk) | 32 | 1,153,241,862 | 24.2 s | 2.9e9 | hit, counter 1150101451 (found by the neon client), SHA1 `c8577147ed9038976bfa23b9fba717f600000000` |
 | 2026-11-25 | Apple M5, server + 2 clients (neon + scalar) | net | `example_frame_001_original.png` (1 tail chunk) | 32 | 10,634,553,444 | 225.1 s | 2.8e9 | hit, counter 10888326809 (found by the scalar client), SHA1 `ae52cb7a49ac53269340b4a2768b69ef00000000` |
 | 2026-11-25 | Apple M5: server + neon client (macOS) + neon client (Linux container) | net | `example_frame_001_original.png` (1 tail chunk) | 32 | 10,782,128,921 | 357.7 s | 1.8e9 | hit, counter 10888326809 (found by the macOS client), SHA1 `ae52cb7a49ac53269340b4a2768b69ef00000000` |
+| 2026-11-25 | Apple M5 GPU (10 cores) | metal | `example_frame_001.ppm` (1 tail chunk) | 32 | 1,150,101,452 | 1.2 s | 5.8e10 | hit, counter 1150101451 (= final file) |
+| 2026-11-25 | Apple M5 GPU (10 cores) | metal | `deti_4_2_37_original.pdf`, `-s 5000000000` | 32 | 2,403,127,616 | 1.7 s | 8.4e10 | hit, counter 7403127615 (= final file) |
+| 2026-11-25 | Apple M5 GPU (10 cores) | metal | `example_frame_001_original.png` | 32 | 10,817,045,106 | 6.3 s | 1.0e11 | hit, counter 10817045105 (= final file) |
+| 2026-11-25 | Apple M5 GPU (10 cores) | metal | `example_frame_001.ppm.gz` | 32 | 11,648,341,972 | 6.2 s | 1.1e11 | hit, counter 11648341971 (= final file) |
 
 Reproduce instantly: `./sha1_search -s 1150101451 examples/example_frame_001.ppm`.
 Expected time per 32-bit hit at this speed: 2^32 / (7.2e8 / 60) ≈ 6 minutes (this run was lucky).
@@ -767,6 +869,10 @@ Benchmarks (`sha1_search -B`, median of the runs):
 | 2026-11-24 | rtx5060-after | Intel Core Ultra 7 255H + NVIDIA GeForce RTX 5060 Laptop GPU | cuda | `example_frame_001_original.png` (1), digits at byte 27 | 2 x (3 x 10 s) | 4.67e11 | 7.78e9 | NA (+4.3 %) |
 | 2026-11-24 | rtx5060-before | Intel Core Ultra 7 255H + NVIDIA GeForce RTX 5060 Laptop GPU | cuda | `example_frame_001.ppm.gz` (1), digits at byte 0 | 2 x (3 x 10 s) | 4.71e11 | 7.86e9 | NA |
 | 2026-11-24 | rtx5060-after | Intel Core Ultra 7 255H + NVIDIA GeForce RTX 5060 Laptop GPU | cuda | `example_frame_001.ppm.gz` (1), digits at byte 32 | 2 x (3 x 10 s) | 4.99e11 | 8.31e9 | NA (+5.8 %) |
+| 2026-11-25 | m5-metal | Apple M5 GPU (10 cores), on AC power | metal | `example_frame_001.ppm` (1) | 3 x 10 s | 9.19e10 | 1.53e+09 | NA (no RAPL / NVML) |
+| 2026-11-25 | m5-metal | Apple M5 GPU (10 cores), on AC power | metal | `deti_4_2_37_original.pdf` (1) | 3 x 10 s | 8.92e10 | 1.49e+09 | NA (no RAPL / NVML) |
+| 2026-11-25 | m5-metal | Apple M5 GPU (10 cores), on AC power | metal | `example_frame_001_original.png` (1) | 3 x 10 s | 8.46e10 | 1.41e+09 | NA (no RAPL / NVML) |
+| 2026-11-25 | m5-metal | Apple M5 GPU (10 cores), on AC power | metal | `example_frame_001.ppm.gz` (1) | 3 x 10 s | 8.88e10 | 1.48e+09 | NA (no RAPL / NVML) |
 
 cloud-vm: 5 s test runs. thinkpad: report-quality runs (`-B 60 -r 3`, raw data in `results.csv`); runs within 0.4 % of each other;
 ≈ 6.4 min and ≈ 15 kJ per 32-bit hit; power is the whole CPU package (other cores, integrated GPU), not only this program;
