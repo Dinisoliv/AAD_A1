@@ -2,7 +2,7 @@
 // AAD_A1 --- the list of engines (N1): the search program, the tests and the benchmark pick engines from here
 //
 // to add an engine: include its header and add one line { "name", function, batch } to engines[]
-// (Group 1: avx, avx2, avx512f, neon, openmp ...   Group 2: cuda, ...)
+// (Group 1: avx, avx2, avx512f, neon, openmp ...   Group 2: cuda, shani, ...)
 //
 // batch = how many counters per engine call: big enough that the call overhead is negligible, small enough
 //         that the caller can check the clock / print progress often (2^20 is ~0.1 s for the scalar engine)
@@ -14,6 +14,7 @@
 #include "aad_engine_scalar.h"
 #include "aad_engine_simd.h"
 #include "aad_engine_openmp.h"
+#include "aad_engine_shani.h" // Group 2: SHA-NI (needs the OpenMP macro for omp_shani)
 #ifdef AAD_CUDA
 # include "aad_engine_cuda.h" // only in CUDA builds: make CUDA=1
 #endif
@@ -44,6 +45,14 @@ static const engine_info_t engines[] =
 #ifdef _OPENMP
   { "omp", search_omp, 1ul << 28 },
   { "omp_scalar", search_omp_scalar, 1ul << 26 },
+#endif
+#if defined(__SHA__) && defined(__SSE4_1__)
+  { "shani", search_shani, 1ul << 22 },
+  { "shani_x2", search_shani_x2, 1ul << 22 },
+  { "shani_x4", search_shani_x4, 1ul << 22 },
+# ifdef _OPENMP
+  { "omp_shani", search_omp_shani, 1ul << 28 },
+# endif
 #endif
 #ifdef AAD_CUDA
   { "cuda", search_cuda, CUDA_BATCH },

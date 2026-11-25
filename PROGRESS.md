@@ -54,6 +54,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | 2026-11-24 | André | Group 2 (Dinis's suggestion): PNG and GZIP digits at the LATEST position that fits 1 tail chunk (byte 27 / 32 instead of 0), so the CUDA fast kernels precompute ~8 more SHA1 rounds; RTX 5060 Laptop: PNG +4..5 %, GZIP +6 % | `Put PNG and GZIP digits as late as possible in their chunk` (branch `late-digits`) |
 | 2026-11-24 | Guilherme | Final 32-bit hit files for all 4 formats in `examples/` (omp, i7-12700H), checked against the assignment PDF; PDF hit is our own (no longer the teacher's); 24-bit test PPM replaced | `Add 32-bit hits for PDF, PNG, PPM and GZIP (omp engine)` |
 | 2026-11-24 | Guilherme | Group 1: CPU benchmark with RAPL energy, 5 engines x 4 formats + OpenMP scaling (i7-12700H, throughput-performance); OpenMP and CPU energy done | `Add i7-12700H CPU benchmark with energy` |
+| 2026-11-25 | André | Group 2: SHA-NI engines `shani`, `shani_x2`, `shani_x4` (1/2/4 attempts in flight) + `omp_shani`; rounds 0-7 precomputed per piece, rounds 76-79 skipped; fixed a ~100x AVX/SSE mixing slowdown (vzeroupper + noinline); all cores: +40..55 % vs omp (AVX2) on PPM/PNG/GZIP | `Add SHA-NI engines (shani, shani_x2, shani_x4, omp_shani)` (branch `shani`) |
 
 ---
 
@@ -503,7 +504,7 @@ The benchmark prints `unknown CPU` (no `/proc/cpuinfo` on macOS) and energy `NA`
 | CUDA tuning | recommended | ✅ `cuda_tune`, `make cuda_blocks`, `make cuda_variants`; v1 → final +40 % on the PPM | Dinis | 512 counters/thread, batch 2^30, 128 threads/block; ncu: integer ALU 96 % busy, 557 instructions per attempt (PPM) |
 | MPI | recommended | ⬜ | | |
 | WebAssembly ± SIMD | recommended / optional | ⬜ | | |
-| SHA hardware instructions | optional | ⬜ | | |
+| SHA hardware instructions | optional | ✅ x86 SHA-NI, `aad_engine_shani.h` (branch `shani`); ARM SHA1 later (SA..SF in the file) | André | intrinsics (SA); N = 1/2/4 attempts interleaved, lane ranges like the SIMD engines (SB); fast path for 1 tail chunk with every changing byte at offset >= 32: rounds 0-7 once per piece of counters (radix^digits at >= 32; whole range for GZIP, 10^7 for PNG) and the last 4 rounds skipped since hash[4] = midstate[4] + ROTATE(A76,30) (SC); generic path otherwise, e.g. the PDF (digits at 16) and 2-chunk PPMs (SD); compiled only with `__SHA__` (SE); SF: SHA instructions have no VEX form, so mixing them with 256-bit AVX code costs ~100x (3.8 us per attempt, seen when the compiler inlined the loop into main()): `vzeroupper` before the loops + `noinline`, checked with objdump (no ymm after vzeroupper); Core Ultra 7 255H, 1 P-core (3 x 3 s): shani_x2 1.6..2.2e9 vs avx2 2.4..3.1e9 attempts/min; but per E-core shani_x2 4.2e9 vs avx2 2.3e9 (LP E-core 2.3e9 vs 1.0e9), so with all 16 cores omp_shani 3.2..3.5e10 vs omp 2.1..2.5e10 (+40..55 %) on PPM/PNG/GZIP, PDF 2.2e10 vs 2.5e10 (generic path); tests: shani_update = sha1_update (10000 random), every engine across a digit carry (6b), fast path selection (6c); a mutation (no recompute per piece) is caught by 12 checks |
 | Energy: GPU | recommended | ✅ NVML in `aad_bench.h`; power-limit sweep 450 → 200 W | Dinis | GPU watts via NVML (`dlopen`, `NA` without NVIDIA); CPU+GPU attempts/J; 3 new CSV columns; RTX 4090 ≈ 1.0e8 attempts/J |
 
 ### Group 2: CUDA engine (Dinis, 2026-11-21..23)
@@ -670,6 +671,20 @@ Benchmarks (`sha1_search -B`, median of the runs):
 | 2026-11-24 | rtx5060-after | Intel Core Ultra 7 255H + NVIDIA GeForce RTX 5060 Laptop GPU | cuda | `example_frame_001_original.png` (1), digits at byte 27 | 2 x (3 x 10 s) | 4.67e11 | 7.78e9 | NA (+4.3 %) |
 | 2026-11-24 | rtx5060-before | Intel Core Ultra 7 255H + NVIDIA GeForce RTX 5060 Laptop GPU | cuda | `example_frame_001.ppm.gz` (1), digits at byte 0 | 2 x (3 x 10 s) | 4.71e11 | 7.86e9 | NA |
 | 2026-11-24 | rtx5060-after | Intel Core Ultra 7 255H + NVIDIA GeForce RTX 5060 Laptop GPU | cuda | `example_frame_001.ppm.gz` (1), digits at byte 32 | 2 x (3 x 10 s) | 4.99e11 | 8.31e9 | NA (+5.8 %) |
+| 2026-11-25 | ultra7-1-P-core | Intel Core Ultra 7 255H (6P+8E+2LP), 1 P-core | avx2 | `example_frame_001.ppm.gz` (1) | 3 x 3 s | 2.99e9 | 4.98e+07 | NA |
+| 2026-11-25 | ultra7-1-P-core | Intel Core Ultra 7 255H (6P+8E+2LP), 1 P-core | shani | `example_frame_001.ppm.gz` (1) | 3 x 3 s | 1.84e9 | 3.07e+07 | NA |
+| 2026-11-25 | ultra7-1-P-core | Intel Core Ultra 7 255H (6P+8E+2LP), 1 P-core | shani_x2 | `example_frame_001.ppm.gz` (1) | 3 x 3 s | 2.22e9 | 3.7e+07 | NA |
+| 2026-11-25 | ultra7-1-P-core | Intel Core Ultra 7 255H (6P+8E+2LP), 1 P-core | shani_x4 | `example_frame_001.ppm.gz` (1) | 3 x 3 s | 2.23e9 | 3.72e+07 | NA |
+| 2026-11-25 | ultra7-1-E-core | Intel Core Ultra 7 255H (6P+8E+2LP), 1 E-core | avx2 | `example_frame_001.ppm.gz` (1) | 3 x 3 s | 2.33e9 | 3.88e+07 | NA |
+| 2026-11-25 | ultra7-1-E-core | Intel Core Ultra 7 255H (6P+8E+2LP), 1 E-core | shani_x2 | `example_frame_001.ppm.gz` (1) | 3 x 3 s | 4.20e9 | 7e+07 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp | `example_frame_001.ppm` (1) | 3 x 3 s | 2.29e10 | 3.82e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp_shani | `example_frame_001.ppm` (1) | 3 x 3 s | 3.41e10 | 5.68e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp | `deti_4_2_37_original.pdf` (1) | 3 x 3 s | 2.47e10 | 4.12e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp_shani | `deti_4_2_37_original.pdf` (1) | 3 x 3 s | 2.22e10 | 3.7e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp | `example_frame_001_original.png` (1) | 3 x 3 s | 2.07e10 | 3.45e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp_shani | `example_frame_001_original.png` (1) | 3 x 3 s | 3.21e10 | 5.35e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp | `example_frame_001.ppm.gz` (1) | 3 x 3 s | 2.45e10 | 4.08e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp_shani | `example_frame_001.ppm.gz` (1) | 3 x 3 s | 3.48e10 | 5.8e+08 | NA |
 
 cloud-vm: 5 s test runs. thinkpad: report-quality runs (`-B 60 -r 3`, raw data in `results.csv`); runs within 0.4 % of each other;
 ≈ 6.4 min and ≈ 15 kJ per 32-bit hit; power is the whole CPU package (other cores, integrated GPU), not only this program;
