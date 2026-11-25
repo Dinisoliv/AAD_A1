@@ -241,7 +241,22 @@ with a `switch`). `METAL_FAST=0` in the environment forces the generic kernel (A
   checks fail (9) and nothing with `METAL_FAST=0`, so the fast kernel is the one used there; 32-bit hits on PPM (1.0 s),
   PDF (`-s 5000000000`, 1.6 s) and GZIP (6.2 s) byte-identical to the final files.
 - Cost: the run-time compile of 16 unrolled copies makes the engine start in ~2 s (once per program).
-- Not redone yet with the fast kernel: the per_thread / group sweep.
+- Sweep redone with the fast kernel (2026-11-25, 18:54..19:00, on AC power, Mac idle): per_thread 256..4096 x group
+  32..256, PPM and GZIP, 3 x 2 s each. Flat: PPM 9.5e10..1.08e11, GZIP 9.9e10..1.09e11, nearly all within ~5 %;
+  "best" 256/32 (1.08e11 / 1.08e11) vs the default 1024/64 (1.05e11 / 1.09e11). Back to back, 4 alternating pairs with
+  a 10 s pause (3 x 5 s): the default is 8..12 % FASTER than 256/32 on both formats every time; 256/32 only won the sweep
+  because it was measured first, on a cool chip. Defaults kept (1024 per thread, 64 per group). Lesson: on this laptop a
+  long sweep drifts with temperature, so a sweep only shortlists and the final choice needs alternating back-to-back runs.
+
+**PNG on the fast kernel, tried and reverted (2026-11-25, decisions MPA, MPB):** PNG jobs with per-digit CRC tables were
+allowed into `metal_fast_kernel` (one condition in the host; the CRC needs no special case for NK, because tables exist only
+when the whole nonce is before the CRC, see `job_prepare_crc_digits`). Correct: 124 checks pass, the `rotate(a,29)` mutation
+of the fast kernel now also fails the 3 PNG checks, and the 32-bit PNG hit (counter 10817045105, 6.4 s) is byte-identical to
+the final file with a good CRC (`parse_png`). But not faster: 4 alternating pairs (3 x 5 s, 15 s pause, on AC power)
+generic 9.31..9.67e10 vs fast 9.38..9.55e10 (-2.0..+0.8 %), while PPM gained +8.4 % in the same conditions. Every PNG
+attempt also updates the CRC in `next_nonce()` (table lookups, 4 bytes written at run-time positions), which hides the 12
+rounds saved; Dinis's CUDA PNG kernel only gained by keeping the CRC in a register (a separate kernel, MPA option b, not
+done). So PNG stays on the generic kernel; the change was reverted (no code left from it).
 
 **Report benchmark + energy (fast kernel, 2026-11-25, on AC power, quiet):** `-B 10 -r 3 -m m5-metal-fast -c results.csv`;
 power from `sudo powermetrics --samplers cpu_power,gpu_power -i 1000` (1 sample per second, matched to each benchmark by
