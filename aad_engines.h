@@ -52,6 +52,9 @@ static const engine_info_t engines[] =
   { "shani_x4", search_shani_x4, 1ul << 22 },
 # ifdef _OPENMP
   { "omp_shani", search_omp_shani, 1ul << 28 },
+#  ifdef __AVX2__
+  { "omp_hybrid", search_omp_hybrid, 1ul << 28 },
+#  endif
 # endif
 #endif
 #ifdef AAD_CUDA

@@ -29,7 +29,10 @@
 //
 // SE: compiled only if the processor has SHA-NI (-march=native defines __SHA__), like the AVX engines
 //
-// requires: aad_search.h, aad_engine_simd.h (sort_hits), aad_engine_openmp.h (DEFINE_OMP_ENGINE, for omp_shani)
+// SG: message words read with 32-bit loads (no store-forwarding stall after next_nonce)
+// SH: omp_hybrid: all cores, AVX2 on the P-cores and SHA-NI on the E-cores of an Intel hybrid processor
+//
+// requires: aad_search.h, aad_engine_simd.h (sort_hits, search_avx2), aad_engine_openmp.h (DEFINE_OMP_ENGINE)
 //
 
 #ifndef AAD_ENGINE_SHANI
@@ -52,8 +55,11 @@
 
 #define SHANI_ROTATE(x,n) (((x) << (n)) | ((x) >> (32 - (n))))
 
-// 4 consecutive message words p[0..3], p[0] in lane 3 (load, then reverse the order of the 4 lanes)
-#define SHANI_LOAD4(p) _mm_shuffle_epi32(_mm_loadu_si128((const __m128i *)(p)),0x1B)
+// SG: 4 consecutive message words p[0..3], p[0] in lane 3, read as FOUR 32-bit loads (not one 128-bit load):
+//     next_nonce() has just written some of these words with 32-bit stores, and a CPU cannot forward several small
+//     stores into one bigger load (store-forwarding stall: the load waits until the stores reach the cache);
+//     measured on an E-core (Skymont): shani_x2 14.1 -> 11.1 ns per attempt (no change on a P-core)
+#define SHANI_LOAD4(p) _mm_set_epi32((int)(p)[0],(int)(p)[1],(int)(p)[2],(int)(p)[3])
 
 // one group of 4 rounds; save = state before the previous group (for sha1nexte), then becomes the state before this one
 #define SHANI_GROUP(abcd,save,w,F)                                                                             \
@@ -295,6 +301,44 @@ DEFINE_SHANI_ENGINE(shani_x4,search_shani_fast4)
 // omp_shani = all cores x SHA-NI (the inner engine is the best one measured on the Core Ultra 7 255H, see PROGRESS.md)
 #ifdef _OPENMP
 DEFINE_OMP_ENGINE(omp_shani,search_shani_x2)
+#endif
+
+
+//
+// SH: omp_hybrid = all cores, each OpenMP piece (OMP_PIECE counters, ~1 ms) runs the best engine for the core it is on:
+//     on an Intel hybrid processor the P-cores are faster with AVX2 and the E-cores with SHA-NI (Core Ultra 7 255H,
+//     GZIP: P-core avx2 3.5e9 vs shani_x2 2.3e9, E-core avx2 2.3e9 vs shani_x2 5.4e9 attempts/min)
+//     core type: CPUID leaf 0x1A, EAX bits 31..24 (0x40 = P-core "Core", 0x20 = E-core "Atom"), valid only when
+//     CPUID leaf 7 says the processor is hybrid (EDX bit 15); on any other processor every core counts as "not a
+//     P-core", so omp_hybrid = omp_shani; a thread that moves to another core inside a piece only loses speed
+//
+
+#if defined(_OPENMP) && defined(__AVX2__)
+
+#include <cpuid.h>
+
+__attribute__((unused))
+static int shani_on_p_core(void)
+{
+  static int hybrid = -1; // -1: not checked yet (the same answer for every thread, so a race is harmless)
+  unsigned int a,b,c,d;
+
+  if(hybrid < 0)
+    hybrid = (__get_cpuid_max(0,NULL) >= 0x1Au && __get_cpuid_count(7,0,&a,&b,&c,&d) && ((d >> 15) & 1u)) ? 1 : 0;
+  if(!hybrid)
+    return 0;
+  __cpuid_count(0x1A,0,a,b,c,d);
+  return (a >> 24) == 0x40u;
+}
+
+__attribute__((unused))
+static int search_hybrid_piece(const search_job_t *job,u64_t first,u64_t count,u64_t *hits,int max_hits)
+{
+  return shani_on_p_core() ? search_avx2(job,first,count,hits,max_hits) : search_shani_x2(job,first,count,hits,max_hits);
+}
+
+DEFINE_OMP_ENGINE(omp_hybrid,search_hybrid_piece)
+
 #endif
 
 #endif
