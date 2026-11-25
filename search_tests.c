@@ -12,7 +12,7 @@
 //   5b. PDF front-end comment inserted before startxref reproduces the teacher's final PDF; template reused; filler alignment
 //   5c. PNG front-end "counter" tEXt chunk before IEND: 1 tail chunk, good CRCs, reproduces the teacher's final PNG; chunk reused;
 //                    per-digit CRC tables (J2) = byte-by-byte CRC
-//   5d. GZIP front-end empty extra member, nonce in its comment: 1 tail chunk, gzip -t and zcat give the original; member reused
+//   5d. GZIP front-end empty extra member, nonce in its comment: 1 tail chunk, gzip -t and gzip -dc give the original; member reused
 //   6. engines (R1)  every engine in aad_engines.h finds EXACTLY the same hits as the scalar engine,
 //                    (in any order: SIMD lanes and GPU threads report hits out of order),
 //                    and every scalar hit is checked with a full SHA1 of the modified file
@@ -684,11 +684,12 @@ static void test_png_front_end(void)
 // 5d. GZIP front-end (Group 2, extra file type)
 //
 
-// gzip_ok(): the real gzip program accepts the file AND zcat gives exactly the bytes of original (GZC)
+// gzip_ok(): the real gzip program accepts the file AND decompresses it to exactly the bytes of original (GZC)
+// (gzip -dc, not zcat: on macOS zcat FILE looks for FILE.Z)
 static int gzip_ok(const char *file_name,const char *original)
 {
   char command[700];
-  snprintf(command,sizeof(command),"gzip -t '%s' 2>/dev/null && zcat '%s' 2>/dev/null | cmp -s - '%s'",file_name,file_name,original);
+  snprintf(command,sizeof(command),"gzip -t '%s' 2>/dev/null && gzip -dc '%s' 2>/dev/null | cmp -s - '%s'",file_name,file_name,original);
   return system(command) == 0;
 }
 
@@ -725,7 +726,7 @@ static void test_gzip_front_end(void)
           "gzip + counter 1765412153: midstate + tail = full SHA1 of the modified file");
     check(odometer_agrees(&job,999999990000ull,20000),"gzip odometer = divisions (radix 10, wrap-around)");
     check(write_bytes(tmp_gz,f.data,f.size) == 0 && gzip_ok(tmp_gz,ppm),
-          "gzip -t accepts the modified file and zcat gives exactly the original PPM");
+          "gzip -t accepts the modified file and gzip -dc gives exactly the original PPM");
     free(f.data);
     // the modified file again: our member is reused, nothing is appended
     if(prepare_gzip(tmp_gz,32,&f,&job) == 0)
