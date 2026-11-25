@@ -43,7 +43,7 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 | 2026-11-24 | Guilherme | Final 32-bit hit files (4 formats); i7-12700H CPU benchmark with energy (OpenMP, CPU energy done) |
 | 2026-11-25 | Dinis | RTX 4090: 32-bit hits on all 4 formats with `cuda`; PNG/GZIP benchmark after the late digits |
 | 2026-11-25 | André | SHA-NI engines (branch `shani`, not merged yet) |
-| 2026-11-25 | Rafael | Server + clients on the new `main` (PNG CRC tables, macOS + Linux clients, stop within one batch); OpenMP on the Mac; Metal engine |
+| 2026-11-25 | Rafael | Server + clients on the new `main` (PNG CRC tables, macOS + Linux clients, stop within one batch); OpenMP on the Mac; Metal engine; edge-of-range engine test; fast Metal kernel |
 
 ## Status
 

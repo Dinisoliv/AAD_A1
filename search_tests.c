@@ -825,6 +825,30 @@ static void test_engines_on(const char *file_name)
   snprintf(what,sizeof(what),"scalar on %s (%d tail chunk%s): %d hits in %llu counters (~%.0f expected), each one verified with a full SHA1",
            file_name,job.n_tail_chunks,(job.n_tail_chunks == 1) ? "" : "s",n_ref,(unsigned long long)count,(double)count / 65536.0);
   check(all_real,what);
+  // ST: the edges of a range --- for 4 of the hits above, every engine searches a range that STARTS exactly at the hit and
+  // one that ENDS exactly at it, and must find it both times (an engine that skips the first or the last counter of its
+  // range, of a SIMD lane or of a GPU thread is caught every time, not only when a hit happens to fall there)
+  if(n_ref >= 4)
+  {
+    const u64_t edge_count = 10007u; // prime: not a multiple of any lane count; < 12345, so h - edge_count + 1 > 0
+    u64_t edge[4] = { ref[0],ref[n_ref / 3],ref[2 * n_ref / 3],ref[n_ref - 1] };
+    for(int e = 0;e < N_ENGINES;e++)
+    {
+      int ok = 1;
+      for(int i = 0;i < 4 && ok;i++)
+        for(int at_end = 0;at_end < 2 && ok;at_end++)
+        {
+          u64_t start = at_end ? edge[i] - edge_count + 1u : edge[i];
+          int n = engines[e].fn(&job,start,edge_count,got,MAX_HITS),found = 0;
+          for(int k = 0;k < n && k < MAX_HITS;k++)
+            found |= (got[k] == edge[i]);
+          ok = found;
+        }
+      snprintf(what,sizeof(what),"%s on %s: finds a hit at the first and at the last counter of a range (4 hits x 2)",
+               engines[e].name,file_name);
+      check(ok,what);
+    }
+  }
   for(int e = 0;e < N_ENGINES;e++)
   {
     if(engines[e].fn == search_scalar)

@@ -184,6 +184,132 @@ kernel void metal_layout_kernel(device u32_t *out [[buffer(0)]])
 
 
 //
+// the fast search (MFA, MFB: like search_cuda_fast_kNN of CUDA step 5), for ONE tail chunk and NO CRC (PPM, PDF, GZIP)
+//
+//   1. a thread searches per_thread consecutive counters, so only its LOW digits change; the tail words before the
+//      first byte that can change (word NK) are the same for all its attempts, so SHA1 rounds 0..NK-1 always give the
+//      same a,b,c,d,e: computed ONCE per thread
+//   2. a hit only depends on hash[4] = midstate[4] + e_80, and e_80 = ROTATE(a_76,30): rounds 76..79 are skipped
+//   NK must be a compile-time constant, so that every round is unrolled with constant indices (registers):
+//   metal_fast_loop<NK> is a template and each thread jumps to its copy with a switch
+//   the next nonce still uses next_nonce() (CUDA step 5 did the same; its later 128-bit register counter is not ported)
+//
+
+#define SHA1_ROUND(t)                                              \
+  do                                                               \
+  {                                                                \
+    if((t) >= 16) SHA1_D(t);                                       \
+    if((t) < 20)      SHA1_S(SHA1_F1,t,SHA1_K1);                   \
+    else if((t) < 40) SHA1_S(SHA1_F2,t,SHA1_K2);                   \
+    else if((t) < 60) SHA1_S(SHA1_F3,t,SHA1_K3);                   \
+    else              SHA1_S(SHA1_F4,t,SHA1_K4);                   \
+  }                                                                \
+  while(0)
+
+// the rounds are written out with macros (like the teacher's SHA1_UPDATE), NOT with #pragma unroll loops: Metal's
+// compiler did not unroll the long loops, so w[t] got run-time indices and went to slow memory (3.5..8x slower than
+// the generic kernel); spelled out, every index is a constant and the ifs on NK disappear at compile time
+#define FAST_X16(M) M(0) M(1) M(2) M(3) M(4) M(5) M(6) M(7) M(8) M(9) M(10) M(11) M(12) M(13) M(14) M(15)
+#define FAST_X76(M) M(0) M(1) M(2) M(3) M(4) M(5) M(6) M(7) M(8) M(9) M(10) M(11) M(12) M(13) M(14) M(15) \
+                      M(16) M(17) M(18) M(19) M(20) M(21) M(22) M(23) M(24) M(25) M(26) M(27) M(28) M(29) M(30) M(31) \
+                      M(32) M(33) M(34) M(35) M(36) M(37) M(38) M(39) M(40) M(41) M(42) M(43) M(44) M(45) M(46) M(47) \
+                      M(48) M(49) M(50) M(51) M(52) M(53) M(54) M(55) M(56) M(57) M(58) M(59) M(60) M(61) M(62) M(63) \
+                      M(64) M(65) M(66) M(67) M(68) M(69) M(70) M(71) M(72) M(73) M(74) M(75)
+#define FAST_INIT(t)   if((t) < NK) { wc[t] = w[t] = tail[t]; SHA1_ROUND(t); }
+#define FAST_WORD(t)   w[t] = ((t) < NK) ? wc[t] : tail[t];
+#define FAST_ROUND(t)  if((t) >= NK) SHA1_ROUND(t);
+
+template <int NK>
+static void metal_fast_loop(constant search_job_t *job,constant u32_t *crc_table,thread u32_t *tail,u64_t first,
+                            u64_t start,u64_t end,u32_t mask,device atomic_uint *n_hits,device u64_t *hits)
+{
+# define T                u32_t
+# define C(c)             (c)
+# define ROTATE(x,n)      rotate((x),(u32_t)(n))
+  u32_t wc[16],w[16],a,b,c,d,e,a0,b0,c0,d0,e0;
+
+  // rounds 0..NK-1: once per thread
+  a = job->midstate[0];
+  b = job->midstate[1];
+  c = job->midstate[2];
+  d = job->midstate[3];
+  e = job->midstate[4];
+  FAST_X16(FAST_INIT)
+  a0 = a; b0 = b; c0 = c; d0 = d; e0 = e;
+  for(u64_t k = start;k < end;k++)
+  {
+    a = a0; b = b0; c = c0; d = d0; e = e0;
+    FAST_X16(FAST_WORD)
+    FAST_X76(FAST_ROUND) // rounds NK..75; 76..79 are not needed
+    if(((job->midstate[4] + rotate(a,30u)) & mask) == 0u)
+    {
+      u32_t idx = atomic_fetch_add_explicit(n_hits,1u,memory_order_relaxed);
+      if(idx < METAL_MAX_HITS)
+        hits[idx] = first + k;
+    }
+    next_nonce(job,crc_table,tail);
+  }
+# undef T
+# undef C
+# undef ROTATE
+}
+
+kernel void metal_fast_kernel(constant search_job_t *job       [[buffer(0)]],
+                              constant u32_t *crc_table        [[buffer(1)]],
+                              constant metal_params_t *params  [[buffer(2)]],
+                              device atomic_uint *n_hits       [[buffer(3)]],
+                              device u64_t *hits               [[buffer(4)]],
+                              uint n                           [[thread_position_in_grid]])
+{
+  u64_t start = (u64_t)n * (u64_t)params->per_thread,end;
+  u32_t tail[16],mask = hit_mask(job->zero_bits);
+
+  if(start >= params->count)
+    return;
+  end = start + (u64_t)params->per_thread;
+  if(end > params->count)
+    end = params->count;
+  // the first digit that can change in this thread: the low L digits change, where L is the smallest number of digits
+  // for which the counters of the first and the last attempt agree above them (everything changes if they never agree)
+  u64_t lo = params->first + start,hi = params->first + end - 1u,radix = (u64_t)job->radix;
+  int changing = 0;
+  while(changing < job->nonce_len && lo != hi)
+  {
+    lo /= radix;
+    hi /= radix;
+    changing++;
+  }
+  int nk = (job->nonce_pos + job->nonce_len - changing) >> 2; // word of the first byte that can change
+  // one NK per SIMD group (the threads that run together; like Dinis's "one NK per warp" in CUDA): with decimal digits
+  // neighbouring threads can get different NKs (a range that crosses a power of 10), and a SIMD group would then run
+  // several template copies one after the other; the smallest NK of the group is always safe (fewer rounds precomputed)
+  nk = simd_min(nk);
+  for(int i = 0;i < 16;i++)
+    tail[i] = job->tail[i];
+  write_nonce(job,crc_table,tail,params->first + start);
+  switch(nk)
+  {
+    case  0: metal_fast_loop< 0>(job,crc_table,tail,params->first,start,end,mask,n_hits,hits); break;
+    case  1: metal_fast_loop< 1>(job,crc_table,tail,params->first,start,end,mask,n_hits,hits); break;
+    case  2: metal_fast_loop< 2>(job,crc_table,tail,params->first,start,end,mask,n_hits,hits); break;
+    case  3: metal_fast_loop< 3>(job,crc_table,tail,params->first,start,end,mask,n_hits,hits); break;
+    case  4: metal_fast_loop< 4>(job,crc_table,tail,params->first,start,end,mask,n_hits,hits); break;
+    case  5: metal_fast_loop< 5>(job,crc_table,tail,params->first,start,end,mask,n_hits,hits); break;
+    case  6: metal_fast_loop< 6>(job,crc_table,tail,params->first,start,end,mask,n_hits,hits); break;
+    case  7: metal_fast_loop< 7>(job,crc_table,tail,params->first,start,end,mask,n_hits,hits); break;
+    case  8: metal_fast_loop< 8>(job,crc_table,tail,params->first,start,end,mask,n_hits,hits); break;
+    case  9: metal_fast_loop< 9>(job,crc_table,tail,params->first,start,end,mask,n_hits,hits); break;
+    case 10: metal_fast_loop<10>(job,crc_table,tail,params->first,start,end,mask,n_hits,hits); break;
+    case 11: metal_fast_loop<11>(job,crc_table,tail,params->first,start,end,mask,n_hits,hits); break;
+    case 12: metal_fast_loop<12>(job,crc_table,tail,params->first,start,end,mask,n_hits,hits); break;
+    case 13: metal_fast_loop<13>(job,crc_table,tail,params->first,start,end,mask,n_hits,hits); break;
+    case 14: metal_fast_loop<14>(job,crc_table,tail,params->first,start,end,mask,n_hits,hits); break;
+    default: metal_fast_loop<15>(job,crc_table,tail,params->first,start,end,mask,n_hits,hits); break;
+  }
+}
+
+
+//
 // the search (MTE: generic, like search_cuda_kernel)
 //
 

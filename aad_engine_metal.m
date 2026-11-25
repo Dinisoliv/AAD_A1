@@ -4,7 +4,9 @@
 //   first call:  find the GPU, read aad_data_types.h + aad_sha1.h + aad_search_metal_kernel.metal from the current folder
 //                and compile them as one text (MTA, MTC), check the job layout (MTB), create the buffers
 //   every call:  copy the job if it changed, then launches of at most METAL_MAX_LAUNCH counters; each launch: reset the
-//                hit counter, run metal_search_kernel, wait, collect the hits
+//                hit counter, run the kernel, wait, collect the hits
+//   kernels:     metal_fast_kernel for 1 tail chunk without CRC (MFA, MFB), metal_search_kernel for everything else;
+//                METAL_FAST=0 in the environment forces metal_search_kernel (MFC: A/B timing)
 //   result:      the hits in increasing order, like the CPU engines; the return value counts all of them
 //
 // Apple GPUs share memory with the CPU (unified memory), so the buffers are "shared": no copies to and from the GPU
@@ -32,10 +34,10 @@ metal_params_t;
 
 static id<MTLDevice> metal_device;
 static id<MTLCommandQueue> metal_queue;
-static id<MTLComputePipelineState> metal_search;
+static id<MTLComputePipelineState> metal_search,metal_fast;
 static id<MTLBuffer> metal_job_buf,metal_crc_buf,metal_params_buf,metal_n_hits_buf,metal_hits_buf;
 static search_job_t metal_job_copy; // the job that is in metal_job_buf (copied again only when it changes)
-static int metal_ready = 0,metal_have_job = 0;
+static int metal_ready = 0,metal_have_job = 0,metal_use_fast = 1;
 
 static void metal_fail(const char *what,NSError *err)
 {
@@ -107,6 +109,12 @@ static void metal_init(void)
   metal_search = (fn != nil) ? [metal_device newComputePipelineStateWithFunction:fn error:&err] : nil;
   if(metal_search == nil)
     metal_fail("cannot create the search kernel",err);
+  fn = [lib newFunctionWithName:@"metal_fast_kernel"];
+  metal_fast = (fn != nil) ? [metal_device newComputePipelineStateWithFunction:fn error:&err] : nil;
+  if(metal_fast == nil)
+    metal_fail("cannot create the fast search kernel",err);
+  const char *fast = getenv("METAL_FAST");
+  metal_use_fast = (fast == NULL || strcmp(fast,"0") != 0);
   metal_job_buf = [metal_device newBufferWithLength:sizeof(search_job_t) options:MTLResourceStorageModeShared];
   metal_crc_buf = [metal_device newBufferWithBytes:png_crc_table length:sizeof(png_crc_table) options:MTLResourceStorageModeShared];
   metal_params_buf = [metal_device newBufferWithLength:sizeof(metal_params_t) options:MTLResourceStorageModeShared];
@@ -133,7 +141,8 @@ int search_metal(const search_job_t *job,u64_t first,u64_t count,u64_t *hits,int
     memcpy(&metal_job_copy,job,sizeof(search_job_t));
     metal_have_job = 1;
   }
-  NSUInteger group = [metal_search maxTotalThreadsPerThreadgroup];
+  id<MTLComputePipelineState> kernel = (metal_use_fast && job->n_tail_chunks == 1 && job->crc_pos < 0) ? metal_fast : metal_search;
+  NSUInteger group = [kernel maxTotalThreadsPerThreadgroup];
   if(group > METAL_GROUP)
     group = METAL_GROUP;
   for(u64_t done = 0;done < count;)
@@ -148,7 +157,7 @@ int search_metal(const search_job_t *job,u64_t first,u64_t count,u64_t *hits,int
     {
       id<MTLCommandBuffer> cb = [metal_queue commandBuffer];
       id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
-      [enc setComputePipelineState:metal_search];
+      [enc setComputePipelineState:kernel];
       [enc setBuffer:metal_job_buf offset:0 atIndex:0];
       [enc setBuffer:metal_crc_buf offset:0 atIndex:1];
       [enc setBuffer:metal_params_buf offset:0 atIndex:2];

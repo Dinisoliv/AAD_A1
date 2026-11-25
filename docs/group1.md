@@ -204,6 +204,25 @@ GZIP 8.88e10 attempts/min (≈ 1.5e9 attempts/s, 2.8 s per 32-bit hit). On the s
 **To do (optional):** a fast kernel for 1 tail chunk (like CUDA step 5: precompute the rounds before the first changing word,
 skip the last 4 rounds); energy with `powermetrics`.
 
+**Fast kernel (2026-11-25), decisions MFA, MFB, MFC:** `metal_fast_kernel` for 1 tail chunk without CRC (PPM, PDF, GZIP;
+PNG and 2-chunk jobs keep `metal_search_kernel`), like CUDA step 5: each thread finds the word NK of the first nonce byte that
+can change in its range, computes SHA1 rounds 0..NK-1 once, and per attempt runs only rounds NK..75 (hit test
+`midstate[4] + rotate(a76,30)`); the next nonce still uses `next_nonce()`. NK is a template parameter (16 copies, chosen
+with a `switch`). `METAL_FAST=0` in the environment forces the generic kernel (A/B).
+- First version, rounds in `#pragma unroll` loops: **3.5..8x slower** than generic (PPM 3.3e10, PDF 1.5e10, GZIP 2.0e10 vs
+  ~1.2e11): Metal's compiler did not unroll the long loops, so `w[t]` had run-time indices and went to slow memory.
+- Rounds written out with macros (like the teacher's `SHA1_UPDATE`, constant indices): PPM +4 %, but PDF and GZIP still
+  -45 %: with decimal digits neighbouring threads get different NKs (ranges crossing a power of 10), so a SIMD group runs
+  several template copies one after the other (Dinis saw the same in CUDA: PDF 31 % slower).
+- `nk = simd_min(nk)` (one NK per SIMD group, the smallest is always safe, like Dinis's "one NK per warp"): faster than
+  generic on all 3 formats. 3 rounds, alternating, 3 x 5 s each, on battery: PPM +8.6..+9.8 %, PDF +3.5..+7.7 %,
+  GZIP +9.7..+13.4 % (the later the digits in the chunk, the more rounds are skipped: GZIP digits at byte 32, PDF at 16).
+- Tests: 124 checks pass; a mutation of the fast kernel only (`rotate(a,29)`) makes exactly the PPM, PDF and GZIP metal
+  checks fail (9) and nothing with `METAL_FAST=0`, so the fast kernel is the one used there; 32-bit hits on PPM (1.0 s),
+  PDF (`-s 5000000000`, 1.6 s) and GZIP (6.2 s) byte-identical to the final files.
+- Cost: the run-time compile of 16 unrolled copies makes the engine start in ~2 s (once per program).
+- Not redone yet with the fast kernel: the per_thread / group sweep and the 3 x 10 s report benchmark.
+
 ### Group 1: server + clients (2026-11-23)
 
 **What:** `sha1_server FILE` on one machine hands out counter ranges; any number of `sha1_client -e ENGINE HOST` on any

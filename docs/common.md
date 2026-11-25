@@ -170,6 +170,12 @@ tests every engine added to `aad_engines.h`. It replaces `test_midstate.c` and `
 
 **Commit:** `Add search_tests: one test program for SHA1, midstate, nonce and all engines`
 
+**Added 2026-11-25 (decision ST):** for 4 of the hits that scalar finds on each test file, every engine also searches a
+range of 10007 counters that STARTS exactly at the hit and one that ENDS exactly at it, and must find the hit both times.
+Before, an engine that skips the first counter of every GPU thread was caught only when a hit happened to fall there (once,
+by luck; on a later run not at all); now a Metal kernel that skips the first or the last counter of every thread fails
+the new check on all 5 files, every time. `make test` (macOS, `METAL=1`): `ALL 124 CHECKS PASSED`.
+
 ### Step 7: benchmark harness
 
 **What:** measure attempts/min the same way for every engine, so scalar, SIMD and CUDA numbers are comparable.
