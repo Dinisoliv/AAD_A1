@@ -125,3 +125,6 @@ date,label,machine,engine,file,tail_chunks,zero_bits,seconds,attempts,attempts_p
 2026-11-25 13:24,rtx4090-late-digits,"Intel(R) Core(TM) i9-10940X CPU @ 3.30GHz (28 cores) + NVIDIA GeForce RTX 4090",cuda,examples/example_frame_001.ppm.gz,1,32,60.021,2541546897408,2540677117981,511,69.908,36355455086,24642.464,103136882,102845120
 2026-11-25 13:24,rtx4090-late-digits,"Intel(R) Core(TM) i9-10940X CPU @ 3.30GHz (28 cores) + NVIDIA GeForce RTX 4090",cuda,examples/example_frame_001.ppm.gz,1,32,60.017,2526514511872,2525818825929,514,69.883,36153334647,24127.212,104716389,104413959
 2026-11-25 13:24,rtx4090-late-digits,"Intel(R) Core(TM) i9-10940X CPU @ 3.30GHz (28 cores) + NVIDIA GeForce RTX 4090",cuda,examples/example_frame_001.ppm.gz,1,32,60.009,2523293286400,2522934414119,503,69.874,36111971114,23978.791,105230213,104924463
+2026-11-25 15:56,laptop-native,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",scalar,examples/example_frame_001.ppm,1,32,60.059,923795456,922895156,0,NA,NA,NA,NA,NA
+2026-11-25 15:57,laptop-native,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",avx2,examples/example_frame_001.ppm,1,32,60.078,2386558976,2383441599,2,NA,NA,NA,NA,NA
+2026-11-25 15:58,laptop-native,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp,examples/example_frame_001.ppm,1,32,61.276,11811160064,11565185672,8,NA,NA,NA,NA,NA
