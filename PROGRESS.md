@@ -57,6 +57,7 @@ Legend: ✅ done · 🔄 in progress · ⏳ next · ⬜ todo
 | 2026-11-24 | Guilherme | Group 1: CPU benchmark with RAPL energy, 5 engines x 4 formats + OpenMP scaling (i7-12700H, throughput-performance); OpenMP and CPU energy done | `Add i7-12700H CPU benchmark with energy` |
 | 2026-11-25 | Rafael | Server + clients rebased onto `main` (CUDA, PNG/GZIP front-ends); clients rebuild the per-digit CRC tables; server CSV in the 16-column format; 32-bit PNG hit with 2 clients; CPU name on macOS | `Server + clients: rebuild CRC tables on clients, 16-column CSV, CPU name on macOS` |
 | 2026-11-25 | Rafael | `search_tests`: GZIP check uses `gzip -dc` instead of `zcat` (macOS `zcat FILE` looks for `FILE.Z`) | `search_tests: check GZIP output with gzip -dc instead of zcat` |
+| 2026-11-25 | Rafael | Server + clients across 2 operating systems: Mac server + Mac client + Linux client (container, gcc 14), 32-bit PNG hit; Linux build of `main` checked (89 checks) | `PROGRESS.md: server + clients across macOS and Linux, Linux build checked` |
 
 ---
 
@@ -304,7 +305,7 @@ make bench LABEL=thinkpad              # 3 x 60 s scalar benchmark -> results.cs
 | SIMD engine AVX / NEON | mandatory | ✅ AVX · ✅ NEON (run and tested on an Apple M5, 2026-11-22) | Guilherme | `aad_engine_simd.h`; avx 1.47x scalar on PPM (i7-12700H, 3 x 10 s, 2026-11-24); neon 1.77x scalar (Apple M5, 5 s runs) |
 | SIMD engine AVX2 / AVX-512 | optional | 🔄 AVX2 ✅ · AVX-512 needs a machine with it (i7-12700H has no `avx512f`) | Guilherme | same macro; avx2 2.51x scalar on PPM (3 x 10 s) |
 | OpenMP | recommended | ✅ engine, scaling curve with energy (2026-11-24) | Guilherme | `aad_engine_openmp.h`; 20 threads = 5.4x one thread, 14.6x scalar, 8.5x scalar attempts/J |
-| Server + clients | recommended | 🔄 works with 2 clients on one machine, all 4 formats; test across machines (M5 + ThinkPad) to do | Rafael | `sha1_server.c`, `sha1_client.c`, `aad_net.h`; 2 clients = 96..99 % of their summed speed |
+| Server + clients | recommended | 🔄 works with 2 clients, all 4 formats, macOS + Linux clients (container on the M5); test with a second real machine to do | Rafael | `sha1_server.c`, `sha1_client.c`, `aad_net.h`; 2 clients = 96..99 % of their summed speed |
 | Other framework | optional | ⬜ | | |
 | Energy: CPU | recommended | ✅ | Rafael + Guilherme | RAPL: scalar on ThinkPad; all 5 CPU engines x 4 formats on the i7-12700H (2026-11-24) |
 
@@ -463,6 +464,20 @@ machines search them with any engine of `aad_engines.h` and report back. The fir
 - Hit order (SVF): the saved hit is the first one REPORTED, not the smallest counter. In this run the neon client also found
   10817045105 (Guilherme's `omp` hit, the smallest), 7.4 s into its range, but the scalar client reached 10888326809 only
   1.7 s into its own range and reported first. Both are valid 32-bit hits; no range was skipped (client logs checked).
+
+**Across 2 operating systems (2026-11-25):** no second machine was available (no ThinkPad), so the second client ran in a Linux
+container on the M5 (OrbStack, Docker image `gcc:14`, Linux aarch64, gcc 14.4), with its own network stack, connecting to the
+Mac's Wi-Fi address (192.168.63.55) like a separate machine would. Same CPU, so this proves the protocol and the Linux build,
+not extra hardware.
+- Linux build of the current `main` (copy of the project in the container): `make all` with `-fopenmp`, no warnings;
+  `make test` → `ALL 89 CHECKS PASSED` (4 engines: scalar, neon, omp, omp_scalar).
+- 32 bits, PNG, server on macOS + `neon` client on macOS + `neon` client on Linux (1 core each, on AC power): counter
+  10888326809 found by the Mac client in 357.7 s total, `parse_png` good CRC, same file as before; the Linux client rebuilt the
+  CRC tables ("CRC (per-digit tables)"). Per client: Linux 7.9e8, Mac 1.04e9 attempts/min (both lower than the 1.8e9 of one
+  neon core alone: the container's VM and the Mac client share the same chip). The Linux client also found 10817045105
+  ("HIT reported", range stopped early); the Mac client's report reached the server first. Coverage rebuilt from both client
+  logs (72 ranges): the only gap is the unsearched rest of that stopped range (2.1e6 counters), as designed.
+- Still to do: a second real machine (Guilherme's PC, or Dinis's RTX 4090 with a `cuda` client).
 
 **M5 speed note:** the same programs ran 2.2–2.6x faster during these tests (scalar 1.13e9, neon 1.93e9 attempts/min,
 `-B 3 -r 3`, on battery, Low Power Mode off) than in the 2026-11-22 runs and the PPM run of this morning (power state not
@@ -720,6 +735,7 @@ Search runs:
 
 | 2026-11-23 | Apple M5, server + 2 clients (neon + scalar) | net | `example_frame_001.ppm` (1 tail chunk) | 32 | 1,153,241,862 | 24.2 s | 2.9e9 | hit, counter 1150101451 (found by the neon client), SHA1 `c8577147ed9038976bfa23b9fba717f600000000` |
 | 2026-11-25 | Apple M5, server + 2 clients (neon + scalar) | net | `example_frame_001_original.png` (1 tail chunk) | 32 | 10,634,553,444 | 225.1 s | 2.8e9 | hit, counter 10888326809 (found by the scalar client), SHA1 `ae52cb7a49ac53269340b4a2768b69ef00000000` |
+| 2026-11-25 | Apple M5: server + neon client (macOS) + neon client (Linux container) | net | `example_frame_001_original.png` (1 tail chunk) | 32 | 10,782,128,921 | 357.7 s | 1.8e9 | hit, counter 10888326809 (found by the macOS client), SHA1 `ae52cb7a49ac53269340b4a2768b69ef00000000` |
 
 Reproduce instantly: `./sha1_search -s 1150101451 examples/example_frame_001.ppm`.
 Expected time per 32-bit hit at this speed: 2^32 / (7.2e8 / 60) ≈ 6 minutes (this run was lucky).
