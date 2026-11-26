@@ -487,9 +487,9 @@ DEFINE_HW_ENGINE(armsha_x2,search_hwsha_fast2)
 DEFINE_HW_ENGINE(armsha_x4,search_hwsha_fast4)
 DEFINE_HW_ENGINE(armsha_x8,search_hwsha_fast8)
 
-// omp_armsha = all cores x ARM SHA1 (x2 until the best N is measured on the Apple M5)
+// omp_armsha = all cores x armsha_x8 (best N on the Apple M5, 2026-11-26: fastest on 1 core for PPM/PNG/GZIP, tied with x4 on all cores)
 #ifdef _OPENMP
-DEFINE_OMP_ENGINE(omp_armsha,search_armsha_x2)
+DEFINE_OMP_ENGINE(omp_armsha,search_armsha_x8)
 #endif
 
 #endif // AAD_HW_SHA_ARM

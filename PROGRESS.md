@@ -45,6 +45,7 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 | 2026-11-25 | André | SHA-NI engines (`shani*`, `omp_shani`); 32-bit word loads (store-forwarding stall); `omp_hybrid` (AVX2 on P-cores, SHA-NI on E-cores) |
 | 2026-11-25 | Rafael | Server + clients on the new `main` (PNG CRC tables, macOS + Linux clients, stop within one batch); OpenMP on the Mac; Metal engine; edge-of-range engine test; fast Metal kernel; Metal energy (powermetrics); quiet M5 OpenMP curve |
 | 2026-11-26 | André | ARM SHA1 engines (`armsha*`, `omp_armsha`) from the same engine code; tested with an ARM cross-compiler + qemu |
+| 2026-11-26 | Rafael | ARM SHA1 measured on the M5 (`-mcpu=native` on Apple ARM): `omp_armsha` uses `armsha_x8`, 2.1-2.4x `omp` |
 
 ## Status
 
@@ -82,7 +83,7 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 | CUDA tuning | recommended | ✅ `cuda_tune`, v1 → final +40 % (PPM) | Dinis |
 | MPI | recommended | ⬜ | |
 | WebAssembly ± SIMD | recommended / optional | ⬜ | |
-| SHA hardware instructions | optional | ✅ x86 SHA-NI (`shani*`, `omp_shani`, `omp_hybrid`) + ARM SHA1 (`armsha*`, `omp_armsha`; M5 speed ⏳) | André |
+| SHA hardware instructions | optional | ✅ x86 SHA-NI (`shani*`, `omp_shani`, `omp_hybrid`) + ARM SHA1 (`armsha*`, `omp_armsha` = all cores x `armsha_x8`; M5: 2.1-2.4x `omp`) | André |
 | Energy: GPU | recommended | ✅ NVML; power-limit sweep | Dinis |
 
 ## Headline results

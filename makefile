@@ -72,7 +72,11 @@ SEARCH_CFLAGS  = -march=native -Wall -Wextra -Wshadow -Werror -O3 -fopenmp
 # macOS (Apple clang has no -fopenmp): OpenMP through Homebrew libomp if installed (brew install libomp),
 # otherwise built without it (the omp engines are then simply not registered); Linux flags above are unchanged
 ifeq ($(shell uname -s),Darwin)
-LIBOMP_DIR     = $(firstword $(wildcard /opt/homebrew/opt/libomp /usr/local/opt/libomp))
+# Apple ARM: clang's -march=native means plain armv8 (no crypto extension, so no armsha* engines); -mcpu=native is the real CPU
+ifeq ($(shell uname -m),arm64)
+SEARCH_CFLAGS := $(subst -march=native,-mcpu=native,$(SEARCH_CFLAGS))
+endif
+LIBOMP_DIR    = $(firstword $(wildcard /opt/homebrew/opt/libomp /usr/local/opt/libomp))
 ifneq ($(LIBOMP_DIR),)
 SEARCH_CFLAGS := $(subst -fopenmp,-Xpreprocessor -fopenmp -I$(LIBOMP_DIR)/include,$(SEARCH_CFLAGS))
 SEARCH_LDLIBS  = -L$(LIBOMP_DIR)/lib -lomp
