@@ -18,3 +18,4 @@ sha1_client
 *.wasm
 # benchmark outputs (remove this line if you want to version results)
 results/*.tmp
+wasm/build/

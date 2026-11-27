@@ -82,7 +82,7 @@ endif
 endif
 SEARCH_LIBS    = -lm $(SEARCH_LDLIBS)
 SEARCH_HEADERS = aad_data_types.h aad_sha1.h aad_sha1_cpu.h aad_png_crc.h aad_search.h aad_file_core.h \
-                 aad_formats.h aad_engines.h aad_engine_scalar.h aad_engine_simd.h aad_engine_openmp.h \
+                 aad_formats.h aad_engines.h aad_engine_scalar.h aad_engine_simd.h aad_engine_openmp.h aad_engine_wasm.h \
                  aad_bench.h aad_ppm.h aad_net.h makefile
 
 # CUDA engine in sha1_search / search_tests: make CUDA=1 ...  (or export CUDA=1 on the GPU machine)
@@ -108,7 +108,7 @@ ENGINE     = scalar
 BENCH_FILE = examples/example_frame_001.ppm
 THREADS    = 1 2 4 6 8 10 12 14 16 18 20
 
-.PHONY:	all test bench scaling clean cuda_resources cuda_blocks cuda_variants
+.PHONY:	all test bench scaling clean cuda_resources cuda_blocks cuda_variants wasm wasm_serve wasm_test
 
 all:	sha1_search search_tests sha1_file sha1_server sha1_client
 
@@ -202,6 +202,42 @@ cuda_variants:
 # registers / local memory (spills) used by the kernels: make cuda_resources
 cuda_resources:	aad_search_cuda_kernel.cu
 	nvcc -arch=$(CUDA_ARCH) --resource-usage -I$(CUDA_DIR)/include --cubin $< -o /dev/null
+
+
+#
+# WebAssembly version (group 2): make wasm  (needs Emscripten in the PATH: source ~/emsdk/emsdk_env.sh)
+#
+#   wasm/build/aad_wasm_simd.js + .wasm    with WebAssembly SIMD (engines scalar, wasm_simd, wasm_simd8)
+#   wasm/build/aad_wasm.js + .wasm         without SIMD, for browsers that lack it (engine scalar)
+#   make wasm_serve    serves this folder on port 8000: open http://localhost:8000/wasm/ (or http://<this PC's IP>:8000/wasm/
+#                      from a phone on the same network)
+#   make wasm_test     search_tests compiled to WebAssembly and run with node (same checks; sha1sum / gzip -t skipped)
+#
+
+EMCC            ?= emcc
+WASM_CFLAGS      = -O3 -Wall -Wextra -Wshadow -Werror -I.
+WASM_EXPORTS     = _aad_prepare,_aad_n_engines,_aad_engine_name,_aad_engine_batch,_aad_search,_aad_hit,_aad_save,_aad_job_info
+WASM_LDFLAGS     = -sMODULARIZE=1 -sEXPORT_NAME=createAadModule -sENVIRONMENT=web,worker,node -sALLOW_MEMORY_GROWTH=1 \
+                   -sFORCE_FILESYSTEM=1 -sEXPORTED_RUNTIME_METHODS=FS,ccall,cwrap,UTF8ToString -sEXPORTED_FUNCTIONS=$(WASM_EXPORTS)
+WASM_SOURCES     = wasm/aad_wasm.c $(SEARCH_HEADERS)
+
+wasm:	wasm/build/aad_wasm_simd.js wasm/build/aad_wasm.js
+
+wasm/build/aad_wasm_simd.js:	$(WASM_SOURCES)
+	mkdir -p wasm/build
+	$(EMCC) $(WASM_CFLAGS) -msimd128 $< -o $@ $(WASM_LDFLAGS)
+
+wasm/build/aad_wasm.js:	$(WASM_SOURCES)
+	mkdir -p wasm/build
+	$(EMCC) $(WASM_CFLAGS) $< -o $@ $(WASM_LDFLAGS)
+
+wasm_serve:	wasm
+	python3 -m http.server 8000
+
+wasm_test:	search_tests.c $(SEARCH_HEADERS)
+	mkdir -p wasm/build
+	$(EMCC) $(WASM_CFLAGS) -msimd128 $< -o wasm/build/search_tests.js -sNODERAWFS=1 -sENVIRONMENT=node -sALLOW_MEMORY_GROWTH=1
+	node wasm/build/search_tests.js
 
 
 #
