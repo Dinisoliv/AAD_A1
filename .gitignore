@@ -11,6 +11,8 @@ test_nonce
 cuda_step1
 cuda_step2
 cuda_tune
+sha1_server
+sha1_client
 *.o
 *.cubin
 *.wasm

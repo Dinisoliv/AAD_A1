@@ -26,6 +26,9 @@
 
 #include <math.h>
 #include <dlfcn.h>
+#ifdef __APPLE__
+# include <sys/sysctl.h> // machine_name(): the CPU model on macOS (there is no /proc/cpuinfo)
+#endif
 
 #define BENCH_WARMUP_SECONDS 1.0
 #define BENCH_MAX_REPEATS   32
@@ -209,6 +212,11 @@ static void machine_name(char *name,size_t size)
       }
     fclose(fp);
   }
+#ifdef __APPLE__
+  size_t model_size = sizeof(model);
+  if(strcmp(model,"unknown CPU") == 0 && sysctlbyname("machdep.cpu.brand_string",model,&model_size,NULL,0) != 0)
+    snprintf(model,sizeof(model),"unknown CPU");
+#endif
   snprintf(name,size,"%s (%ld cores)",model,sysconf(_SC_NPROCESSORS_ONLN));
   if(nvml_open() == 1)
     for(unsigned int i = 0;i < nvml_n_gpus;i++)
