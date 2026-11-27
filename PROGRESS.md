@@ -45,6 +45,7 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 | 2026-11-25 | André | SHA-NI engines (branch `shani`, not merged yet) |
 | 2026-11-25 | Dinis | WebAssembly: `wasm_simd` / `wasm_simd8` engines, browser page with Web Workers, laptop Chrome + Firefox and 3 phones measured, 32-bit hits in the browser |
 | 2026-11-25 | Rafael | Server + clients on the new `main` (PNG CRC tables, macOS + Linux clients, stop within one batch); OpenMP on the Mac; Metal engine; edge-of-range engine test; fast Metal kernel; Metal energy (powermetrics); quiet M5 OpenMP curve |
+| 2026-11-27 | Rafael | "Awesome" item: `movie/movie.mkv`, 96 PPM frames (cat from the assignment PDF, with audio), every frame's SHA1 ends in 00000000 (Metal, 8 min) |
 
 ## Status
 
@@ -128,7 +129,7 @@ i7-12700H, 20 threads, power mode not recorded):
 
 ## Ideas (from `WORK_PLAN.md`, not committed)
 
-Self-referential files, harder searches (36+ bits, vanity endings), live dashboard, media (movie, WAV), compiler comparison.
+Self-referential files, harder searches (36+ bits, vanity endings), live dashboard, media (WAV; the movie is done: [`movie/`](movie/README.md)), compiler comparison.
 
 ## How to build
 
