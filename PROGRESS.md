@@ -18,8 +18,8 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 |---|---|---|---|---|
 | Common part | ✅ 6 of 6 tasks | 0 | 0 | Rafael |
 | Group 1: CPU SIMD line | 6 of 8 (PDF, PPM, AVX/NEON, OpenMP, CPU energy, other framework: Metal) | 2 (AVX-512 untested; server + clients: across machines to do) | 0 | Rafael + Guilherme |
-| Group 2: GPU line | 5 of 8 (PNG front-end, GZIP extra file type, CUDA engine, CUDA tuning, GPU energy) | 0 | 3 | Dinis + André |
-| Unassigned | 0 of 2 | 0 | 2 | |
+| Group 2: GPU line | 6 of 8 (PNG front-end, GZIP extra file type, CUDA engine, CUDA tuning, GPU energy, WebAssembly ± SIMD) | 0 | 2 (MPI: André; SHA-NI on branch `shani`) | Dinis + André |
+| Unassigned | 1 of 2 (phones, through the WebAssembly page) | 0 | 1 | Dinis |
 | Planning | work plan + ideas list | | | Dinis |
 
 ## Team activity (one line per person per day; per commit: [docs/activity.md](docs/activity.md))
@@ -43,6 +43,7 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 | 2026-11-24 | Guilherme | Final 32-bit hit files (4 formats); i7-12700H CPU benchmark with energy (OpenMP, CPU energy done) |
 | 2026-11-25 | Dinis | RTX 4090: 32-bit hits on all 4 formats with `cuda`; PNG/GZIP benchmark after the late digits |
 | 2026-11-25 | André | SHA-NI engines (branch `shani`, not merged yet) |
+| 2026-11-25 | Dinis | WebAssembly: `wasm_simd` / `wasm_simd8` engines, browser page with Web Workers, laptop Chrome + Firefox and 3 phones measured, 32-bit hits in the browser |
 | 2026-11-25 | Rafael | Server + clients on the new `main` (PNG CRC tables, macOS + Linux clients, stop within one batch); OpenMP on the Mac; Metal engine; edge-of-range engine test; fast Metal kernel; Metal energy (powermetrics); quiet M5 OpenMP curve |
 
 ## Status
@@ -80,7 +81,7 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 | CUDA engine | mandatory | ✅ all 4 formats (fast kernels) | Dinis |
 | CUDA tuning | recommended | ✅ `cuda_tune`, v1 → final +40 % (PPM) | Dinis |
 | MPI | recommended | ⬜ | |
-| WebAssembly ± SIMD | recommended / optional | ⬜ | |
+| WebAssembly ± SIMD | recommended / optional | ✅ browser page, `scalar` + `wasm_simd` + `wasm_simd8`, laptop (Chrome, Firefox) + 3 phones | Dinis |
 | SHA hardware instructions | optional | ⬜ on `main` (SHA-NI on branch `shani`) | André |
 | Energy: GPU | recommended | ✅ NVML; power-limit sweep | Dinis |
 
@@ -98,12 +99,15 @@ PPM (1 tail chunk), median attempts/min; all runs, the other formats and the ene
 | omp (6..10 threads x neon) | Apple M5 | 7.10e9 | 36 | NA |
 | metal (fast kernel) | Apple M5 GPU | 1.29e11 | 2.0 | 1.37e8 (GPU) |
 | cuda | RTX 4090 | 2.50e12 | 0.10 | 1.02e8 (GPU) |
+| wasm_simd8 (12 workers, Chrome) | i7-1355U, browser | 7.93e9 | 33 | NA |
+| omp (12 threads x avx2), native | i7-1355U | 1.16e10 | 22 | NA |
+| wasm_simd (8 workers, Chrome) | Galaxy S24 phone, browser | 3.82e9 | 67 | NA |
 
 ## Unassigned
 
 | Task | Status |
 |---|---|
-| Phones | ⬜ |
+| Phones | ✅ in the browser (WebAssembly page): Nothing Phone (1), Galaxy S24 (normal + power saving), iPhone; 32-bit hit on the S24 ([Group 2](docs/group2.md)) |
 | Raspberry Pi | ⬜ |
 
 ## Final hit files (deliverable)
@@ -135,4 +139,6 @@ make CUDA=1 ...       # + cuda engine (NVIDIA GPU);  make METAL=1 ... (macOS): +
 ./sha1_search -e omp examples/example_frame_001.ppm      # a real 32-bit search (unknown -e name: lists the engines)
 make bench LABEL=x ENGINE=avx2                            # 3 x 60 s benchmark -> results.csv
 ./sha1_server FILE   +   ./sha1_client -e ENGINE HOST    # server + clients
+source ~/emsdk/emsdk_env.sh && make wasm && make wasm_serve   # WebAssembly page: http://localhost:8000/wasm/
+make wasm_test        # search_tests as WebAssembly, in node
 ```
