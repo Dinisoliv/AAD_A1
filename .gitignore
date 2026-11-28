@@ -6,6 +6,7 @@ a.out
 sha1_file
 sha1_search
 search_tests
+sha1_mpi
 test_midstate
 test_nonce
 cuda_step1

@@ -10,7 +10,7 @@ Moved from `PROGRESS.md` on 2026-11-25, text unchanged; the short status is in [
 | Extra file type front-end | mandatory | ✅ GZIP, `prepare_gzip` (branch `png-frontend`) | André | `.gz`/`.tgz`: an EMPTY member appended (RFC 1952 allows several), its header comment = 12 decimal digits; `zcat` output unchanged and no CRC to update (CRC of no data = 0); leading-'0' filler putting the digits at byte 32 of the tail chunk, the latest for 1 chunk (GZA); our member reused if already there (GZB); MTIME 0, OS 255, empty deflate `03 00`; only magic bytes checked, tests 5d run `gzip -t` + `zcat`/`cmp` (GZC); note: `gzip -l` reads only the last member, so it shows CRC 0 and size 0 |
 | CUDA engine | mandatory | ✅ all 4 formats on fast kernels (RTX 4090: PPM 2.50e12, PDF 2.44e12, PNG 2.21e12, GZIP 2.35e12 attempts/min) | Dinis | `aad_engine_cuda.h`, `aad_search_cuda_kernel.cu`; registered as `cuda` with `make CUDA=1`; same hits as scalar in `search_tests`; details below |
 | CUDA tuning | recommended | ✅ `cuda_tune`, `make cuda_blocks`, `make cuda_variants`; v1 → final +40 % on the PPM | Dinis | 512 counters/thread, batch 2^30, 128 threads/block; ncu: integer ALU 96 % busy, 557 instructions per attempt (PPM) |
-| MPI | recommended | ⬜ | | |
+| MPI | recommended | ✅ `sha1_mpi.c` (branch `mpi`) | André | rank 0 broadcasts the job; interleaved slots of 2^30 counters; hits checked with a full SHA1 and saved by rank 0, STOP to all, no rank ever waits; `-B` benchmark (CSV like `sha1_search -B`), `-T` test mode (`make mpi_test`); `-E` engine per rank, e.g. GPU + CPU; see the MPI section below |
 | WebAssembly ± SIMD | recommended / optional | ✅ `scalar`, `wasm_simd` (4 lanes), `wasm_simd8` (8 lanes) in a browser page with one Web Worker per core | Dinis | `wasm/`, `aad_engine_wasm.h`, `make wasm` / `wasm_serve` / `wasm_test`; laptop Chrome 7.93e9, Firefox 7.85e9 attempts/min (68 % of native `omp`); 3 phones; 32-bit hit in the browser; details below |
 | SHA hardware instructions | optional | ✅ x86 SHA-NI + ARM SHA1, `aad_engine_shani.h` (branch `shani`); ARM speed measured on the Apple M5 (Rafael): `omp_armsha` = all cores x `armsha_x8`, 2.1-2.4x `omp` (NEON) | André | intrinsics (SA); N = 1/2/4 attempts interleaved, lane ranges like the SIMD engines (SB); fast path for 1 tail chunk with every changing byte at offset >= 32: rounds 0-7 once per piece of counters (radix^digits at >= 32; whole range for GZIP, 10^7 for PNG) and the last 4 rounds skipped since hash[4] = midstate[4] + ROTATE(A76,30) (SC); generic path otherwise, e.g. the PDF (digits at 16) and 2-chunk PPMs (SD); compiled only with `__SHA__` (SE); SF: SHA instructions have no VEX form, so mixing them with 256-bit AVX code costs ~100x (3.8 us per attempt, seen when the compiler inlined the loop into main()): `vzeroupper` before the loops + `noinline`, checked with objdump (no ymm after vzeroupper); Core Ultra 7 255H, 1 P-core (3 x 3 s): shani_x2 1.6..2.2e9 vs avx2 2.4..3.1e9 attempts/min; but per E-core shani_x2 4.2e9 vs avx2 2.3e9 (LP E-core 2.3e9 vs 1.0e9), so with all 16 cores omp_shani 3.2..3.5e10 vs omp 2.1..2.5e10 (+40..55 %) on PPM/PNG/GZIP, PDF 2.2e10 vs 2.5e10 (generic path); tests: shani_update = sha1_update (10000 random), every engine across a digit carry (6b), fast path selection (6c); a mutation (no recompute per piece) is caught by 12 checks; SG (2nd commit): the 128-bit reload of words just written by `next_nonce` with 32-bit stores stalled (no store forwarding), now four 32-bit loads: E-core shani_x2 14.1 -> 11.1 ns per attempt (4.2e9 -> 5.5e9 attempts/min), P-core unchanged (P-cores are limited by the SHA unit itself, ~26 ns for 17 groups); a register counter would add at most ~4 % (measured ceiling) so it was not done; SH: `omp_hybrid` picks avx2 on P-cores and shani_x2 on E-cores per OpenMP piece (CPUID leaf 0x1A, only on hybrid CPUs); all 16 cores (3 x 5 s): PPM 4.32e10, PDF 3.60e10, PNG 3.81e10, GZIP 4.67e10 attempts/min = 1.5..1.9x omp (AVX2); SI (3rd commit): ARM SHA1 (crypto extension: `vsha1c/p/m` = 4 rounds with choose/parity/majority, K added to W by us, `vsha1h` = E as a 32-bit value, `vsha1su0/su1` = schedule, natural lane order) shares the whole engine (fast path, lanes, generic path) through per-processor HW_* step macros; engines `armsha`, `armsha_x2`, `armsha_x4`, `armsha_x8` (ARM has 32 vector registers) and `omp_armsha` (x2 until measured); only with `__ARM_FEATURE_SHA2` (Apple M, Pi 5; not Pi 4); correctness checked here with an ARM cross-compiler and qemu (see below) |
 | Energy: GPU | recommended | ✅ NVML in `aad_bench.h`; power-limit sweep 450 → 200 W | Dinis | GPU watts via NVML (`dlopen`, `NA` without NVIDIA); CPU+GPU attempts/J; 3 new CSV columns; RTX 4090 ≈ 1.0e8 attempts/J |
@@ -233,3 +233,54 @@ and (with libomp) `omp_armsha` vs `omp`; the best N becomes the inner engine of 
   are within the noise (x4 was slightly ahead in a first, busier run, x8 in the second); x2 was never the best
 - ARM SHA1 is ~2-2.5x NEON per core and `omp_armsha` 2.1-2.4x `omp`; absolute numbers are low because the Mac was busy
   (omp 3e9 vs 7.10e9 quiet), a quiet report run is still to do
+
+### Group 2: MPI (André, 2026-11-26..28)
+
+`sha1_mpi.c` (`make sha1_mpi`, needs `mpicc`; not part of `make all`). MPI starts P copies of the program (ranks), on one
+or more machines; they have separate memory and cooperate only through messages. Each rank runs any engine of
+`aad_engines.h`. The design labels are in the file:
+
+- **MPA** rank 0 loads FILE with the usual front-ends and broadcasts the job (`MPI_Bcast` of the struct, same bytes on
+  x86 and ARM) and its settings; only rank 0 reads or writes files.
+- **MPB** counters are cut into slots of 2^30 (`-S`); rank r owns slots r, r+P, r+2P, ... (interleaved); inside a slot a
+  rank calls its engine in its own batch size, so the slot, not the batch, decides who owns which counters (ranks with
+  different engines would otherwise overlap). One function, `next_chunk()`, does this for the search, benchmark and
+  test modes, so the test checks exactly the splitting the search uses.
+- **MPC/MPD** a hit is sent to rank 0 (`MPI_Send`, a small buffered message), which checks it with a full SHA1 of the
+  modified file, saves the first good one and sends STOP to every rank; every rank checks for STOP between engine
+  calls with `MPI_Iprobe` (never waits), so nobody waits for a slower rank.
+- **MPE** at the end rank 0 gathers attempts and times (`MPI_Gather`) and receives exactly the HIT messages still on
+  their way (each rank reports how many it sent).
+- **MPF** `-B SECONDS -r REPEATS`: CSV in the format of `sha1_search -B`, one line per rank and a total line (engine
+  `mpi`); the total is the sum of the ranks' own rates (a rank with long engine calls runs past SECONDS, so dividing
+  everything by the longest time would wrongly lower the total).
+- **MPJ** a rank only sees STOP between engine calls, and a full `omp` batch takes ~1 s; in search mode each rank
+  sizes its calls to ~0.25 s of work from its own measured speed (at most its engine's batch, so a GPU keeps its big
+  batch), so every rank stops within ~0.25 s of a hit; the summary reports the time to the hit.
+- **MPK** energy on any number of machines: on each machine the lowest rank on that host reads that machine's CPU
+  (RAPL) and GPU (NVML) energy around each run; rank 0 adds the machines; if any machine cannot read a counter, that
+  total is NA (never a sum that silently misses a machine).
+- **MPG** `-T` (`make mpi_test`): all ranks search one fixed range at 16 bits (slots of 2^16, a count that is not a
+  multiple of the slot, engine calls of 5000 + 1000 x rank counters); rank 0 gathers every hit (`MPI_Gatherv`) and
+  compares the set with scalar, each hit checked with a full SHA1. Checked by breaking the splitting on purpose:
+  skipping slots, ignoring the position inside a slot and advancing it wrongly all fail the test.
+- **MPH** a rank running an `omp*` engine on a single core warns: start with `--bind-to none` (Open MPI pins each rank
+  to one core by default).
+- **MPI** `-E LIST`: rank r runs item r of the list (the last item for the ranks after it). MPI's own way to mix
+  programs, the colon syntax (`mpirun -np 1 ./sha1_mpi -e cuda F : -np 1 ./sha1_mpi -e omp F`) and app files, crash
+  the `mpirun` of Ubuntu's Open MPI 5.0.10 / PRRTE 3.0.13 (segfault even with a hello-world program; plain
+  `mpirun -np N` works), so the choice is made inside the program, which works with any MPI.
+
+How to run:
+
+```
+make sha1_mpi                     # (make CUDA=1 sha1_mpi on a machine with an NVIDIA GPU)
+make mpi_test                     # 3 ranks, every engine and example file, plus a mixed run (MPI_MIX=cuda,omp)
+mpirun -np 4 ./sha1_mpi -e avx2 FILE                                 # 4 single-core ranks
+mpirun -np 2 --bind-to none ./sha1_mpi -E cuda,omp FILE              # GPU + all CPU cores in one search
+mpirun -np 2 --bind-to none ./sha1_mpi -E cuda,omp -B 5 -r 3 -c results.csv -m LABEL FILE
+mpirun -np 2 --host A,B --bind-to none ./sha1_mpi -e omp FILE        # 2 machines (same Open MPI, same path, ssh)
+```
+
+On one machine MPI cannot beat `omp` with the same engine (same cores); it pays off when it combines different
+hardware (GPU + CPU) or several machines. Still to do: a run on 2 machines.
