@@ -28,6 +28,8 @@ Search runs:
 | 2026-11-25 | Apple M5 GPU (10 cores) | metal | `deti_4_2_37_original.pdf`, `-s 5000000000` | 32 | 2,403,127,616 | 1.7 s | 8.4e10 | hit, counter 7403127615 (= final file) |
 | 2026-11-25 | Apple M5 GPU (10 cores) | metal | `example_frame_001_original.png` | 32 | 10,817,045,106 | 6.3 s | 1.0e11 | hit, counter 10817045105 (= final file) |
 | 2026-11-25 | Apple M5 GPU (10 cores) | metal | `example_frame_001.ppm.gz` | 32 | 11,648,341,972 | 6.2 s | 1.1e11 | hit, counter 11648341971 (= final file) |
+| 2026-11-25 | Intel Core i7-1355U, Chrome 157 (WebAssembly page, 12 workers) | wasm_simd8 | `example_frame_001.ppm` (1 tail chunk) | 32 | 1,150,101,452 | 10.3 s | 6.7e9 | hit, counter 1150101451, SHA1 `c8577147ed9038976bfa23b9fba717f600000000`, file downloaded from the page |
+| 2026-11-25 | Samsung Galaxy S24, Chrome (WebAssembly page, 8 workers) | wasm_simd | `example_frame_001.ppm` (1 tail chunk) | 32 | 1,150,101,452 | 18.1 s | 3.8e9 | hit, counter 1150101451 (same file) |
 
 Reproduce instantly: `./sha1_search -s 1150101451 examples/example_frame_001.ppm`.
 Expected time per 32-bit hit at this speed: 2^32 / (7.2e8 / 60) ≈ 6 minutes (this run was lucky).
@@ -57,7 +59,79 @@ Benchmarks (`sha1_search -B`, median of the runs):
 | 2026-11-25 | m5-metal | Apple M5 GPU (10 cores), on AC power | metal | `deti_4_2_37_original.pdf` (1) | 3 x 10 s | 8.92e10 | 1.49e+09 | NA (no RAPL / NVML) |
 | 2026-11-25 | m5-metal | Apple M5 GPU (10 cores), on AC power | metal | `example_frame_001_original.png` (1) | 3 x 10 s | 8.46e10 | 1.41e+09 | NA (no RAPL / NVML) |
 | 2026-11-25 | m5-metal | Apple M5 GPU (10 cores), on AC power | metal | `example_frame_001.ppm.gz` (1) | 3 x 10 s | 8.88e10 | 1.48e+09 | NA (no RAPL / NVML) |
+| 2026-11-25 | ultra7-1-P-core | Intel Core Ultra 7 255H (6P+8E+2LP), 1 P-core | avx2 | `example_frame_001.ppm.gz` (1) | 3 x 3 s | 2.99e9 | 4.98e+07 | NA |
+| 2026-11-25 | ultra7-1-P-core | Intel Core Ultra 7 255H (6P+8E+2LP), 1 P-core | shani | `example_frame_001.ppm.gz` (1) | 3 x 3 s | 1.84e9 | 3.07e+07 | NA |
+| 2026-11-25 | ultra7-1-P-core | Intel Core Ultra 7 255H (6P+8E+2LP), 1 P-core | shani_x2 | `example_frame_001.ppm.gz` (1) | 3 x 3 s | 2.22e9 | 3.7e+07 | NA |
+| 2026-11-25 | ultra7-1-P-core | Intel Core Ultra 7 255H (6P+8E+2LP), 1 P-core | shani_x4 | `example_frame_001.ppm.gz` (1) | 3 x 3 s | 2.23e9 | 3.72e+07 | NA |
+| 2026-11-25 | ultra7-1-E-core | Intel Core Ultra 7 255H (6P+8E+2LP), 1 E-core | avx2 | `example_frame_001.ppm.gz` (1) | 3 x 3 s | 2.33e9 | 3.88e+07 | NA |
+| 2026-11-25 | ultra7-1-E-core | Intel Core Ultra 7 255H (6P+8E+2LP), 1 E-core | shani_x2 | `example_frame_001.ppm.gz` (1) | 3 x 3 s | 4.20e9 | 7e+07 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp | `example_frame_001.ppm` (1) | 3 x 3 s | 2.29e10 | 3.82e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp_shani | `example_frame_001.ppm` (1) | 3 x 3 s | 3.41e10 | 5.68e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp | `deti_4_2_37_original.pdf` (1) | 3 x 3 s | 2.47e10 | 4.12e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp_shani | `deti_4_2_37_original.pdf` (1) | 3 x 3 s | 2.22e10 | 3.7e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp | `example_frame_001_original.png` (1) | 3 x 3 s | 2.07e10 | 3.45e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp_shani | `example_frame_001_original.png` (1) | 3 x 3 s | 3.21e10 | 5.35e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp | `example_frame_001.ppm.gz` (1) | 3 x 3 s | 2.45e10 | 4.08e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp_shani | `example_frame_001.ppm.gz` (1) | 3 x 3 s | 3.48e10 | 5.8e+08 | NA |
+| 2026-11-25 | ultra7-1-P-core | Intel Core Ultra 7 255H (6P+8E+2LP), 1 P-core | shani_x2 (SG) | `example_frame_001.ppm.gz` (1) | 3 x 3 s | 2.18e9 | 3.63e+07 | NA |
+| 2026-11-25 | ultra7-1-E-core | Intel Core Ultra 7 255H (6P+8E+2LP), 1 E-core | shani_x2 (SG) | `example_frame_001.ppm.gz` (1) | 3 x 3 s | 5.54e9 | 9.23e+07 | NA |
+| 2026-11-25 | ultra7-1-E-core | Intel Core Ultra 7 255H (6P+8E+2LP), 1 E-core | shani_x4 (SG) | `example_frame_001.ppm.gz` (1) | 3 x 3 s | 4.83e9 | 8.05e+07 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp | `example_frame_001.ppm` (1) | 3 x 5 s | 2.30e10 | 3.83e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp_shani (SG) | `example_frame_001.ppm` (1) | 3 x 5 s | 4.17e10 | 6.95e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp_hybrid | `example_frame_001.ppm` (1) | 3 x 5 s | 4.32e10 | 7.2e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp | `deti_4_2_37_original.pdf` (1) | 3 x 5 s | 2.47e10 | 4.12e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp_shani (SG) | `deti_4_2_37_original.pdf` (1) | 3 x 5 s | 3.21e10 | 5.35e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp_hybrid | `deti_4_2_37_original.pdf` (1) | 3 x 5 s | 3.60e10 | 6e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp | `example_frame_001_original.png` (1) | 3 x 5 s | 2.06e10 | 3.43e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp_shani (SG) | `example_frame_001_original.png` (1) | 3 x 5 s | 3.56e10 | 5.93e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp_hybrid | `example_frame_001_original.png` (1) | 3 x 5 s | 3.81e10 | 6.35e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp | `example_frame_001.ppm.gz` (1) | 3 x 5 s | 2.45e10 | 4.08e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp_shani (SG) | `example_frame_001.ppm.gz` (1) | 3 x 5 s | 4.35e10 | 7.25e+08 | NA |
+| 2026-11-25 | ultra7-16-cores | Intel Core Ultra 7 255H (6P+8E+2LP), 16 cores | omp_hybrid | `example_frame_001.ppm.gz` (1) | 3 x 5 s | 4.67e10 | 7.78e+08 | NA |
+| 2026-11-26 | m5-busy-1core | Apple M5, 1 core, busy | neon | `example_frame_001.ppm` (1) | 3 x 5 s | 7.30e8 | 1.22e+07 | NA |
+| 2026-11-26 | m5-busy-1core | Apple M5, 1 core, busy | armsha | `example_frame_001.ppm` (1) | 3 x 5 s | 1.59e9 | 2.66e+07 | NA |
+| 2026-11-26 | m5-busy-1core | Apple M5, 1 core, busy | armsha_x2 | `example_frame_001.ppm` (1) | 3 x 5 s | 1.53e9 | 2.54e+07 | NA |
+| 2026-11-26 | m5-busy-1core | Apple M5, 1 core, busy | armsha_x4 | `example_frame_001.ppm` (1) | 3 x 5 s | 1.65e9 | 2.75e+07 | NA |
+| 2026-11-26 | m5-busy-1core | Apple M5, 1 core, busy | armsha_x8 | `example_frame_001.ppm` (1) | 3 x 5 s | 1.77e9 | 2.95e+07 | NA |
+| 2026-11-26 | m5-busy-1core-march-native | Apple M5, 1 core, busy | neon (old -march=native build) | `example_frame_001.ppm` (1) | 3 x 5 s | 7.32e8 | 1.22e+07 | NA |
+| 2026-11-26 | m5-busy-1core | Apple M5, 1 core, busy | neon | `deti_4_2_37_original.pdf` (1) | 3 x 5 s | 8.12e8 | 1.35e+07 | NA |
+| 2026-11-26 | m5-busy-1core | Apple M5, 1 core, busy | armsha | `deti_4_2_37_original.pdf` (1) | 3 x 5 s | 1.59e9 | 2.65e+07 | NA |
+| 2026-11-26 | m5-busy-1core | Apple M5, 1 core, busy | armsha_x2 | `deti_4_2_37_original.pdf` (1) | 3 x 5 s | 1.51e9 | 2.51e+07 | NA |
+| 2026-11-26 | m5-busy-1core | Apple M5, 1 core, busy | armsha_x4 | `deti_4_2_37_original.pdf` (1) | 3 x 5 s | 1.57e9 | 2.62e+07 | NA |
+| 2026-11-26 | m5-busy-1core | Apple M5, 1 core, busy | armsha_x8 | `deti_4_2_37_original.pdf` (1) | 3 x 5 s | 1.39e9 | 2.32e+07 | NA |
+| 2026-11-26 | m5-busy-1core-march-native | Apple M5, 1 core, busy | neon (old -march=native build) | `deti_4_2_37_original.pdf` (1) | 3 x 5 s | 7.75e8 | 1.29e+07 | NA |
+| 2026-11-26 | m5-busy-1core | Apple M5, 1 core, busy | neon | `example_frame_001_original.png` (1) | 3 x 5 s | 7.18e8 | 1.2e+07 | NA |
+| 2026-11-26 | m5-busy-1core | Apple M5, 1 core, busy | armsha | `example_frame_001_original.png` (1) | 3 x 5 s | 1.24e9 | 2.07e+07 | NA |
+| 2026-11-26 | m5-busy-1core | Apple M5, 1 core, busy | armsha_x2 | `example_frame_001_original.png` (1) | 3 x 5 s | 1.39e9 | 2.32e+07 | NA |
+| 2026-11-26 | m5-busy-1core | Apple M5, 1 core, busy | armsha_x4 | `example_frame_001_original.png` (1) | 3 x 5 s | 1.45e9 | 2.42e+07 | NA |
+| 2026-11-26 | m5-busy-1core | Apple M5, 1 core, busy | armsha_x8 | `example_frame_001_original.png` (1) | 3 x 5 s | 1.58e9 | 2.63e+07 | NA |
+| 2026-11-26 | m5-busy-1core-march-native | Apple M5, 1 core, busy | neon (old -march=native build) | `example_frame_001_original.png` (1) | 3 x 5 s | 7.10e8 | 1.18e+07 | NA |
+| 2026-11-26 | m5-busy-1core | Apple M5, 1 core, busy | neon | `example_frame_001.ppm.gz` (1) | 3 x 5 s | 4.35e8 | 7.26e+06 | NA |
+| 2026-11-26 | m5-busy-1core | Apple M5, 1 core, busy | armsha | `example_frame_001.ppm.gz` (1) | 3 x 5 s | 8.15e8 | 1.36e+07 | NA |
+| 2026-11-26 | m5-busy-1core | Apple M5, 1 core, busy | armsha_x2 | `example_frame_001.ppm.gz` (1) | 3 x 5 s | 9.76e8 | 1.63e+07 | NA |
+| 2026-11-26 | m5-busy-1core | Apple M5, 1 core, busy | armsha_x4 | `example_frame_001.ppm.gz` (1) | 3 x 5 s | 1.04e9 | 1.73e+07 | NA |
+| 2026-11-26 | m5-busy-1core | Apple M5, 1 core, busy | armsha_x8 | `example_frame_001.ppm.gz` (1) | 3 x 5 s | 1.52e9 | 2.53e+07 | NA |
+| 2026-11-26 | m5-busy-1core-march-native | Apple M5, 1 core, busy | neon (old -march=native build) | `example_frame_001.ppm.gz` (1) | 3 x 5 s | 5.41e8 | 9.01e+06 | NA |
+| 2026-11-26 | m5-busy-all-run2 | Apple M5 (10 cores), all cores, busy | omp | `example_frame_001.ppm` (1) | 3 x 5 s | 3.03e9 | 5.04e+07 | NA |
+| 2026-11-26 | m5-busy-all-run2 | Apple M5 (10 cores), all cores, busy | omp_armsha (x4 inside) | `example_frame_001.ppm` (1) | 3 x 5 s | 7.14e9 | 1.19e+08 | NA |
+| 2026-11-26 | m5-busy-all-run2 | Apple M5 (10 cores), all cores, busy | omp_armsha (x8 inside) | `example_frame_001.ppm` (1) | 3 x 5 s | 7.44e9 | 1.24e+08 | NA |
+| 2026-11-26 | m5-busy-all-run2 | Apple M5 (10 cores), all cores, busy | omp | `deti_4_2_37_original.pdf` (1) | 3 x 5 s | 3.28e9 | 5.47e+07 | NA |
+| 2026-11-26 | m5-busy-all-run2 | Apple M5 (10 cores), all cores, busy | omp_armsha (x4 inside) | `deti_4_2_37_original.pdf` (1) | 3 x 5 s | 6.42e9 | 1.07e+08 | NA |
+| 2026-11-26 | m5-busy-all-run2 | Apple M5 (10 cores), all cores, busy | omp_armsha (x8 inside) | `deti_4_2_37_original.pdf` (1) | 3 x 5 s | 7.22e9 | 1.2e+08 | NA |
+| 2026-11-26 | m5-busy-all-run2 | Apple M5 (10 cores), all cores, busy | omp | `example_frame_001_original.png` (1) | 3 x 5 s | 2.59e9 | 4.32e+07 | NA |
+| 2026-11-26 | m5-busy-all-run2 | Apple M5 (10 cores), all cores, busy | omp_armsha (x4 inside) | `example_frame_001_original.png` (1) | 3 x 5 s | 5.42e9 | 9.03e+07 | NA |
+| 2026-11-26 | m5-busy-all-run2 | Apple M5 (10 cores), all cores, busy | omp_armsha (x8 inside) | `example_frame_001_original.png` (1) | 3 x 5 s | 5.37e9 | 8.95e+07 | NA |
+| 2026-11-26 | m5-busy-all-run2 | Apple M5 (10 cores), all cores, busy | omp | `example_frame_001.ppm.gz` (1) | 3 x 5 s | 2.89e9 | 4.81e+07 | NA |
+| 2026-11-26 | m5-busy-all-run2 | Apple M5 (10 cores), all cores, busy | omp_armsha (x4 inside) | `example_frame_001.ppm.gz` (1) | 3 x 5 s | 6.27e9 | 1.04e+08 | NA |
+| 2026-11-26 | m5-busy-all-run2 | Apple M5 (10 cores), all cores, busy | omp_armsha (x8 inside) | `example_frame_001.ppm.gz` (1) | 3 x 5 s | 6.42e9 | 1.07e+08 | NA |
 
 cloud-vm: 5 s test runs. thinkpad: report-quality runs (`-B 60 -r 3`, raw data in `results.csv`); runs within 0.4 % of each other;
 ≈ 6.4 min and ≈ 15 kJ per 32-bit hit; power is the whole CPU package (other cores, integrated GPU), not only this program;
 one run found a real 32-bit hit by chance. Laptop power profile not recorded (Balanced vs Performance may change the result).
+
+m5-busy (2026-11-26, ARM SHA1 on the M5, built with `-mcpu=native`): on AC power, Low Power Mode off, but the Mac was busy
+(Claude app, then macOS background services, load average up to ~20-29 on 10 cores), so the absolute numbers are low
+(omp 2.6-3.3e9 vs 7.10e9 in the quiet run of 2026-11-25); the engines ran in turn in every round (single runs of 5 s, order
+reversed in round 2), so the comparison between engines is fair. Raw runs in `results.csv` (labels `m5-busy-*`; the all-cores
+run1 was even busier and is only in the CSV). `m5-busy-1core-march-native`: neon built with the old `-march=native` flags,
+same speed as the new build.

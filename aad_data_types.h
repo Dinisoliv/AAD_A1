@@ -19,8 +19,15 @@ typedef   signed short s16_t;  // 16-bit signed integer
 typedef unsigned short u16_t;  // 16-bit unsigned integer
 typedef   signed   int s32_t;  // 32-bit signed integer
 typedef unsigned   int u32_t;  // 32-bit unsigned integer
+#if defined(__wasm32__)
+// AAD_A1 group 2 (WebAssembly): long is only 32 bits in 32-bit WebAssembly, so the 64-bit types use long long there;
+// every other build keeps the two lines below unchanged
+typedef   signed  long long s64_t;  // 64-bit signed integer
+typedef unsigned  long long u64_t;  // 64-bit unsigned integer
+#else
 typedef   signed  long s64_t;  // 64-bit signed integer
 typedef unsigned  long u64_t;  // 64-bit unsigned integer
+#endif
 
 
 //
