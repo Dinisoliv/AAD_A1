@@ -11,7 +11,7 @@ Moved from `PROGRESS.md` on 2026-11-25, text unchanged; the short status is in [
 | CUDA engine | mandatory | ✅ all 4 formats on fast kernels (RTX 4090: PPM 2.50e12, PDF 2.44e12, PNG 2.21e12, GZIP 2.35e12 attempts/min) | Dinis | `aad_engine_cuda.h`, `aad_search_cuda_kernel.cu`; registered as `cuda` with `make CUDA=1`; same hits as scalar in `search_tests`; details below |
 | CUDA tuning | recommended | ✅ `cuda_tune`, `make cuda_blocks`, `make cuda_variants`; v1 → final +40 % on the PPM | Dinis | 512 counters/thread, batch 2^30, 128 threads/block; ncu: integer ALU 96 % busy, 557 instructions per attempt (PPM) |
 | MPI | recommended | ⬜ | | |
-| WebAssembly ± SIMD | recommended / optional | ⬜ | | |
+| WebAssembly ± SIMD | recommended / optional | ✅ `scalar`, `wasm_simd` (4 lanes), `wasm_simd8` (8 lanes) in a browser page with one Web Worker per core | Dinis | `wasm/`, `aad_engine_wasm.h`, `make wasm` / `wasm_serve` / `wasm_test`; laptop Chrome 7.93e9, Firefox 7.85e9 attempts/min (68 % of native `omp`); 3 phones; 32-bit hit in the browser; details below |
 | SHA hardware instructions | optional | ✅ x86 SHA-NI + ARM SHA1, `aad_engine_shani.h` (branch `shani`); ARM speed measured on the Apple M5 (Rafael): `omp_armsha` = all cores x `armsha_x8`, 2.1-2.4x `omp` (NEON) | André | intrinsics (SA); N = 1/2/4 attempts interleaved, lane ranges like the SIMD engines (SB); fast path for 1 tail chunk with every changing byte at offset >= 32: rounds 0-7 once per piece of counters (radix^digits at >= 32; whole range for GZIP, 10^7 for PNG) and the last 4 rounds skipped since hash[4] = midstate[4] + ROTATE(A76,30) (SC); generic path otherwise, e.g. the PDF (digits at 16) and 2-chunk PPMs (SD); compiled only with `__SHA__` (SE); SF: SHA instructions have no VEX form, so mixing them with 256-bit AVX code costs ~100x (3.8 us per attempt, seen when the compiler inlined the loop into main()): `vzeroupper` before the loops + `noinline`, checked with objdump (no ymm after vzeroupper); Core Ultra 7 255H, 1 P-core (3 x 3 s): shani_x2 1.6..2.2e9 vs avx2 2.4..3.1e9 attempts/min; but per E-core shani_x2 4.2e9 vs avx2 2.3e9 (LP E-core 2.3e9 vs 1.0e9), so with all 16 cores omp_shani 3.2..3.5e10 vs omp 2.1..2.5e10 (+40..55 %) on PPM/PNG/GZIP, PDF 2.2e10 vs 2.5e10 (generic path); tests: shani_update = sha1_update (10000 random), every engine across a digit carry (6b), fast path selection (6c); a mutation (no recompute per piece) is caught by 12 checks; SG (2nd commit): the 128-bit reload of words just written by `next_nonce` with 32-bit stores stalled (no store forwarding), now four 32-bit loads: E-core shani_x2 14.1 -> 11.1 ns per attempt (4.2e9 -> 5.5e9 attempts/min), P-core unchanged (P-cores are limited by the SHA unit itself, ~26 ns for 17 groups); a register counter would add at most ~4 % (measured ceiling) so it was not done; SH: `omp_hybrid` picks avx2 on P-cores and shani_x2 on E-cores per OpenMP piece (CPUID leaf 0x1A, only on hybrid CPUs); all 16 cores (3 x 5 s): PPM 4.32e10, PDF 3.60e10, PNG 3.81e10, GZIP 4.67e10 attempts/min = 1.5..1.9x omp (AVX2); SI (3rd commit): ARM SHA1 (crypto extension: `vsha1c/p/m` = 4 rounds with choose/parity/majority, K added to W by us, `vsha1h` = E as a 32-bit value, `vsha1su0/su1` = schedule, natural lane order) shares the whole engine (fast path, lanes, generic path) through per-processor HW_* step macros; engines `armsha`, `armsha_x2`, `armsha_x4`, `armsha_x8` (ARM has 32 vector registers) and `omp_armsha` (x2 until measured); only with `__ARM_FEATURE_SHA2` (Apple M, Pi 5; not Pi 4); correctness checked here with an ARM cross-compiler and qemu (see below) |
 | Energy: GPU | recommended | ✅ NVML in `aad_bench.h`; power-limit sweep 450 → 200 W | Dinis | GPU watts via NVML (`dlopen`, `NA` without NVIDIA); CPU+GPU attempts/J; 3 new CSV columns; RTX 4090 ≈ 1.0e8 attempts/J |
 
@@ -110,6 +110,89 @@ simulation as in CU5.
 
 **Still possible:** nonce placed later in its 64-byte chunk by the PNG/GZIP front-ends (more rounds computed once per thread,
 up to ~+10 %); a fast path for jobs with several tail chunks (none of our formats needs it).
+
+### Group 2: WebAssembly (Dinis, 2026-11-25..27)
+
+**What:** the search engine compiled to WebAssembly (Emscripten 7.0.1, `emcc -O3`), with and without WebAssembly SIMD,
+run in a web page (`wasm/index.html`) on any device with a browser: laptop (Chrome, Firefox) and phones.
+
+**How (in the order it was built):**
+- **Step 1 (64-bit types):** in 32-bit WebAssembly `long` has 32 bits, so the teacher's `u64_t` / `s64_t` were 32 bits (the
+  counters wrapped at 2^32); `aad_data_types.h` uses `long long` only when `__wasm32__` is defined (native builds unchanged).
+- **Step 2 (engines, `aad_engine_wasm.h`):** the common SHA1 code with GCC/Clang generic vectors of `u32_t`; with `-msimd128`
+  the compiler turns them into SIMD128 instructions: `wasm_simd` (4 lanes, 1 vector) and `wasm_simd8` (8 lanes, 2 vectors,
+  more independent work per round), both made with the same `DEFINE_SIMD_ENGINE` as avx/avx2/neon, so `write_nonce`, the
+  odometer and the hit test are the common ones; registered in `aad_engines.h` under `__wasm_simd128__`.
+- **`search_tests` portable:** stderr silenced with `dup`/`dup2` (assigning `stderr` only compiles with glibc); under
+  Emscripten the two checks that run other programs (`sha1sum`, `gzip -t`) are skipped, everything else runs.
+- **Step 3 (page):** `wasm/aad_wasm.c` exports a small C interface (`aad_prepare`, `aad_search`, `aad_hit`, `aad_save`, ...);
+  the file goes into Emscripten's in-memory file system and the usual front-ends (`prepare_*`) build the job. `aad_worker.js`
+  runs one module per Web Worker; worker i of n takes batches i, i+n, i+2n, ... of the engine's batch size. The page picks
+  the SIMD or the plain build (`WebAssembly.validate` on a SIMD instruction), shows the live rate, keeps a results table,
+  exports it as CSV, and on a hit offers the modified file for download (checked again with a full SHA1 in C first).
+- **Benchmark mode:** runs for a fixed time and does NOT stop at a hit (early rows were cut short by the PPM hit at counter
+  1150101451 and were redone); the first 2 s are a warm-up (JIT tiers, thread start) and are not counted.
+
+**Decisions:**
+- WA1: `long long` guard in the teacher's types file instead of changing every use: one place, native code identical.
+- WA2: generic vectors instead of `wasm_simd128.h` intrinsics: the engine is the same source as the CPU SIMD engines.
+- WA3: plain Web Workers with no shared memory (each has its own module and copy of the job, only counters and hits are sent):
+  no `SharedArrayBuffer`, so no special HTTP headers (COOP/COEP); `python3 -m http.server` (`make wasm_serve`) is enough, and
+  phones on the same network open `http://<PC IP>:8000/wasm/` (the clipboard is blocked there, so the CSV is also in a text box).
+- WA4: two builds, `aad_wasm_simd.js` (`-msimd128`) and `aad_wasm.js` (no SIMD, `scalar` only), for browsers without SIMD.
+- WA5: tests run as WebAssembly too (`make wasm_test`, node): the engines in the browser are checked, not only the native ones.
+
+**Test:** `make wasm_test` (node): 87 checks pass (`wasm_simd` and `wasm_simd8` find exactly the scalar hits on every format;
+`sha1sum` and `gzip -t` skipped); native `make test` 124 checks after merging `main`. In node, every engine gives the same
+hits and every saved file has the right SHA1. In the browser: 24-bit PNG hit with all chunk CRCs good; 32-bit PPM hits below.
+
+**Results (PPM, `example_frame_001.ppm`, 32 bits; raw rows in `wasm/results_browser.csv`):**
+
+Laptop i7-1355U (2 P-cores + 8 E-cores, 12 threads), Ubuntu, same machine as the native rows `laptop-native` in `results.csv`:
+
+| Engine | Workers | Chrome 157 | Firefox 159 | Native, same laptop (60 s) |
+|---|---|---|---|---|
+| scalar | 12 | 3.74e9 | 3.37e9 | scalar, 1 thread: 9.23e8 |
+| `wasm_simd` (4 lanes) | 12 | 7.78e9 | **7.85e9** | avx2, 1 thread: 2.38e9 |
+| `wasm_simd8` (8 lanes) | 12 | **7.93e9** | 6.41e9 | omp (12 threads x avx2): 1.16e10 |
+| `wasm_simd8` | 1 | 1.19e9 | 1.18e9 | |
+
+(attempts/min; 12 workers: 60 s runs, 1 worker: 30 s)
+
+- One core: Chrome and Firefox are equally fast (1.19e9 vs 1.18e9): both compile the WebAssembly equally well.
+- All cores: Chrome is fastest with 8 lanes, Firefox with 4 lanes (Firefox `wasm_simd8` −18 %, not investigated).
+- SIMD: 2.1x scalar (Chrome), 2.3x (Firefox).
+- vs native: best browser 7.93e9 = 68 % of native `omp` (1.16e10); one core 1.19e9 = 50 % of native avx2 (8-lane AVX2
+  registers vs 4-lane SIMD128). Expected time per 32-bit hit in the browser: 2^32 / 7.93e9 per min ≈ 33 s (native ≈ 22 s).
+
+Scaling in Chrome (`wasm_simd8`, 30 s runs; 6 workers: 20 s):
+
+| Workers | 1 | 2 | 4 | 6 | 8 | 12 |
+|---|---|---|---|---|---|---|
+| Attempts/min | 1.19e9 | 2.37e9 | 3.84e9 | 5.33e9 | 6.82e9 | 7.87e9 |
+| Speed-up | 1.0 | 1.99 | 3.22 | 4.47 | 5.72 | 6.60 |
+
+Linear on the 2 P-cores, then less per worker: workers 3–4 share the P-cores (hyper-threading), the rest run on E-cores.
+
+Phones (Chrome on Android, Safari on iOS; 8 workers on Android, 4 on the iPhone; ~20 s runs):
+
+| Phone | scalar | `wasm_simd` | Note |
+|---|---|---|---|
+| Nothing Phone (1) | 1.72e9 | 2.30e9 | |
+| Samsung Galaxy S24, normal mode | 2.56e9 | 3.82e9 | the `wasm_simd` run stopped at the 32-bit hit (18 s, before the benchmark fix) |
+| Samsung Galaxy S24, power saving | 2.23e9 | 2.93e9 | power saving: −13 % scalar, −23 % SIMD |
+| iPhone (iOS 18.7, Safari) | 5.12e7 | 8.52e7 | ~30x slower than the other phones, not investigated |
+
+The S24 in normal mode with SIMD is about half the laptop browser (3.8e9 vs 7.9e9).
+
+32-bit hits found in the browser (counter 1150101451, SHA1 `c8577147ed9038976bfa23b9fba717f600000000`, the same as the
+native engines; rows in commit `fd9f95d`): laptop Chrome, `wasm_simd8` x 12 workers, 10.3 s; Galaxy S24, `wasm_simd` x 8 workers, 18.1 s.
+
+**Run:** `source ~/emsdk/emsdk_env.sh && make wasm && make wasm_serve`, then open `http://localhost:8000/wasm/` (or
+`http://<this PC's IP>:8000/wasm/` on a phone in the same network); `make wasm_test` runs `search_tests` in node.
+
+**Still possible:** the browser as a client of `sha1_server` (browsers cannot open TCP sockets: needs a WebSocket endpoint
+or a small bridge); `wasm_simd8` in Firefox (why slower with all cores).
 
 ## Testing ARM code on an x86 machine
 

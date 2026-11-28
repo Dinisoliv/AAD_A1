@@ -28,6 +28,8 @@ Search runs:
 | 2026-11-25 | Apple M5 GPU (10 cores) | metal | `deti_4_2_37_original.pdf`, `-s 5000000000` | 32 | 2,403,127,616 | 1.7 s | 8.4e10 | hit, counter 7403127615 (= final file) |
 | 2026-11-25 | Apple M5 GPU (10 cores) | metal | `example_frame_001_original.png` | 32 | 10,817,045,106 | 6.3 s | 1.0e11 | hit, counter 10817045105 (= final file) |
 | 2026-11-25 | Apple M5 GPU (10 cores) | metal | `example_frame_001.ppm.gz` | 32 | 11,648,341,972 | 6.2 s | 1.1e11 | hit, counter 11648341971 (= final file) |
+| 2026-11-25 | Intel Core i7-1355U, Chrome 157 (WebAssembly page, 12 workers) | wasm_simd8 | `example_frame_001.ppm` (1 tail chunk) | 32 | 1,150,101,452 | 10.3 s | 6.7e9 | hit, counter 1150101451, SHA1 `c8577147ed9038976bfa23b9fba717f600000000`, file downloaded from the page |
+| 2026-11-25 | Samsung Galaxy S24, Chrome (WebAssembly page, 8 workers) | wasm_simd | `example_frame_001.ppm` (1 tail chunk) | 32 | 1,150,101,452 | 18.1 s | 3.8e9 | hit, counter 1150101451 (same file) |
 
 Reproduce instantly: `./sha1_search -s 1150101451 examples/example_frame_001.ppm`.
 Expected time per 32-bit hit at this speed: 2^32 / (7.2e8 / 60) ≈ 6 minutes (this run was lucky).

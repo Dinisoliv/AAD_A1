@@ -15,6 +15,7 @@
 #include "aad_engine_simd.h"
 #include "aad_engine_openmp.h"
 #include "aad_engine_shani.h" // Group 2: SHA1 instructions, x86 SHA-NI and ARM (needs the OpenMP macro)
+#include "aad_engine_wasm.h"  // only for WebAssembly with SIMD (make wasm)
 #ifdef AAD_CUDA
 # include "aad_engine_cuda.h" // only in CUDA builds: make CUDA=1
 #endif
@@ -44,6 +45,10 @@ static const engine_info_t engines[] =
 #endif
 #if defined(__ARM_NEON)
   { "neon", search_neon, 1ul << 22 },
+#endif
+#if defined(__wasm_simd128__)
+  { "wasm_simd", search_wasm_simd, 1ul << 22 },
+  { "wasm_simd8", search_wasm_simd8, 1ul << 22 },
 #endif
 #ifdef _OPENMP
   { "omp", search_omp, 1ul << 28 },

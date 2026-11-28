@@ -416,3 +416,6 @@ date,label,machine,engine,file,tail_chunks,zero_bits,seconds,attempts,attempts_p
 2026-11-26 18:44,m5-busy-all-run2,"Apple M5 (10 cores)",omp,examples/example_frame_001.ppm.gz,1,32,5.899,268435456,2730484734,0,NA,NA,NA,NA,NA
 2026-11-26 18:45,m5-busy-all-x4-run2,"Apple M5 (10 cores)",omp_armsha,examples/example_frame_001.ppm.gz,1,32,5.139,536870912,6268691589,0,NA,NA,NA,NA,NA
 2026-11-26 18:45,m5-busy-all-x8-run2,"Apple M5 (10 cores)",omp_armsha,examples/example_frame_001.ppm.gz,1,32,5.781,536870912,5572186808,0,NA,NA,NA,NA,NA
+2026-11-25 15:56,laptop-native,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",scalar,examples/example_frame_001.ppm,1,32,60.059,923795456,922895156,0,NA,NA,NA,NA,NA
+2026-11-25 15:57,laptop-native,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",avx2,examples/example_frame_001.ppm,1,32,60.078,2386558976,2383441599,2,NA,NA,NA,NA,NA
+2026-11-25 15:58,laptop-native,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp,examples/example_frame_001.ppm,1,32,61.276,11811160064,11565185672,8,NA,NA,NA,NA,NA
