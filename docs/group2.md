@@ -12,7 +12,7 @@ Moved from `PROGRESS.md` on 2026-11-25, text unchanged; the short status is in [
 | CUDA tuning | recommended | ✅ `cuda_tune`, `make cuda_blocks`, `make cuda_variants`; v1 → final +40 % on the PPM | Dinis | 512 counters/thread, batch 2^30, 128 threads/block; ncu: integer ALU 96 % busy, 557 instructions per attempt (PPM) |
 | MPI | recommended | ⬜ | | |
 | WebAssembly ± SIMD | recommended / optional | ✅ `scalar`, `wasm_simd` (4 lanes), `wasm_simd8` (8 lanes) in a browser page with one Web Worker per core | Dinis | `wasm/`, `aad_engine_wasm.h`, `make wasm` / `wasm_serve` / `wasm_test`; laptop Chrome 7.93e9, Firefox 7.85e9 attempts/min (68 % of native `omp`); 3 phones; 32-bit hit in the browser; details below |
-| SHA hardware instructions | optional | ⬜ | | |
+| SHA hardware instructions | optional | ✅ x86 SHA-NI + ARM SHA1, `aad_engine_shani.h` (branch `shani`); ARM speed measured on the Apple M5 (Rafael): `omp_armsha` = all cores x `armsha_x8`, 2.1-2.4x `omp` (NEON) | André | intrinsics (SA); N = 1/2/4 attempts interleaved, lane ranges like the SIMD engines (SB); fast path for 1 tail chunk with every changing byte at offset >= 32: rounds 0-7 once per piece of counters (radix^digits at >= 32; whole range for GZIP, 10^7 for PNG) and the last 4 rounds skipped since hash[4] = midstate[4] + ROTATE(A76,30) (SC); generic path otherwise, e.g. the PDF (digits at 16) and 2-chunk PPMs (SD); compiled only with `__SHA__` (SE); SF: SHA instructions have no VEX form, so mixing them with 256-bit AVX code costs ~100x (3.8 us per attempt, seen when the compiler inlined the loop into main()): `vzeroupper` before the loops + `noinline`, checked with objdump (no ymm after vzeroupper); Core Ultra 7 255H, 1 P-core (3 x 3 s): shani_x2 1.6..2.2e9 vs avx2 2.4..3.1e9 attempts/min; but per E-core shani_x2 4.2e9 vs avx2 2.3e9 (LP E-core 2.3e9 vs 1.0e9), so with all 16 cores omp_shani 3.2..3.5e10 vs omp 2.1..2.5e10 (+40..55 %) on PPM/PNG/GZIP, PDF 2.2e10 vs 2.5e10 (generic path); tests: shani_update = sha1_update (10000 random), every engine across a digit carry (6b), fast path selection (6c); a mutation (no recompute per piece) is caught by 12 checks; SG (2nd commit): the 128-bit reload of words just written by `next_nonce` with 32-bit stores stalled (no store forwarding), now four 32-bit loads: E-core shani_x2 14.1 -> 11.1 ns per attempt (4.2e9 -> 5.5e9 attempts/min), P-core unchanged (P-cores are limited by the SHA unit itself, ~26 ns for 17 groups); a register counter would add at most ~4 % (measured ceiling) so it was not done; SH: `omp_hybrid` picks avx2 on P-cores and shani_x2 on E-cores per OpenMP piece (CPUID leaf 0x1A, only on hybrid CPUs); all 16 cores (3 x 5 s): PPM 4.32e10, PDF 3.60e10, PNG 3.81e10, GZIP 4.67e10 attempts/min = 1.5..1.9x omp (AVX2); SI (3rd commit): ARM SHA1 (crypto extension: `vsha1c/p/m` = 4 rounds with choose/parity/majority, K added to W by us, `vsha1h` = E as a 32-bit value, `vsha1su0/su1` = schedule, natural lane order) shares the whole engine (fast path, lanes, generic path) through per-processor HW_* step macros; engines `armsha`, `armsha_x2`, `armsha_x4`, `armsha_x8` (ARM has 32 vector registers) and `omp_armsha` (x2 until measured); only with `__ARM_FEATURE_SHA2` (Apple M, Pi 5; not Pi 4); correctness checked here with an ARM cross-compiler and qemu (see below) |
 | Energy: GPU | recommended | ✅ NVML in `aad_bench.h`; power-limit sweep 450 → 200 W | Dinis | GPU watts via NVML (`dlopen`, `NA` without NVIDIA); CPU+GPU attempts/J; 3 new CSV columns; RTX 4090 ≈ 1.0e8 attempts/J |
 
 ### Group 2: CUDA engine (Dinis, 2026-11-21..23)
@@ -193,3 +193,43 @@ native engines; rows in commit `fd9f95d`): laptop Chrome, `wasm_simd8` x 12 work
 
 **Still possible:** the browser as a client of `sha1_server` (browsers cannot open TCP sockets: needs a WebSocket endpoint
 or a small bridge); `wasm_simd8` in Firefox (why slower with all cores).
+
+## Testing ARM code on an x86 machine
+
+Correctness only (qemu translates every instruction, so speed numbers mean nothing); speed is measured on a real ARM machine.
+
+```
+sudo apt install gcc-aarch64-linux-gnu qemu-user
+aarch64-linux-gnu-gcc -march=armv8-a+crypto -Wall -Wextra -Wshadow -Werror -O3 -fopenmp search_tests.c -o search_tests_arm -lm
+QEMU_LD_PREFIX=/usr/aarch64-linux-gnu qemu-aarch64 ./search_tests_arm
+```
+
+On the Apple M5: `make test`, then `./sha1_search -e ENGINE -B 5 -r 3 FILE` for `armsha`, `armsha_x2`, `armsha_x4`, `armsha_x8`, `neon`
+and (with libomp) `omp_armsha` vs `omp`; the best N becomes the inner engine of `omp_armsha` in `aad_engine_shani.h`.
+
+### ARM SHA1 on the Apple M5 (Rafael, 2026-11-26)
+
+- **Build:** Apple clang's `-march=native` means plain armv8 (no `__ARM_FEATURE_SHA2`), so no `armsha*` engine was compiled;
+  the makefile now uses `-mcpu=native` on Apple ARM (macOS block only, Linux unchanged); `make test`: 202 checks pass
+- **1 core** (median of 3 x 5 s, attempts/min; the Mac was busy, see `m5-busy` in [results](results.md)):
+
+| file | neon | armsha | armsha_x2 | armsha_x4 | armsha_x8 |
+|---|---|---|---|---|---|
+| PPM | 7.30e8 | 1.59e9 | 1.53e9 | 1.65e9 | **1.77e9** |
+| PDF (generic path) | 8.12e8 | **1.59e9** | 1.51e9 | 1.57e9 | 1.39e9 |
+| PNG | 7.18e8 | 1.24e9 | 1.39e9 | 1.45e9 | **1.58e9** |
+| GZIP (noisy) | 4.35e8 | 8.15e8 | 9.76e8 | 1.04e9 | **1.52e9** |
+
+- **All cores** (second run, median of 3 x 5 s): `omp_armsha` with x4 inside vs x8 inside vs `omp`:
+
+| file | omp | omp_armsha (x4) | omp_armsha (x8) |
+|---|---|---|---|
+| PPM | 3.03e9 | 7.14e9 | **7.44e9** |
+| PDF | 3.28e9 | 6.42e9 | **7.22e9** |
+| PNG | 2.59e9 | **5.42e9** | 5.37e9 |
+| GZIP | 2.89e9 | 6.27e9 | **6.42e9** |
+
+- **Choice:** `omp_armsha` now uses `armsha_x8`: fastest on 1 core for the fast path (PPM, PNG, GZIP); on all cores x4 and x8
+  are within the noise (x4 was slightly ahead in a first, busier run, x8 in the second); x2 was never the best
+- ARM SHA1 is ~2-2.5x NEON per core and `omp_armsha` 2.1-2.4x `omp`; absolute numbers are low because the Mac was busy
+  (omp 3e9 vs 7.10e9 quiet), a quiet report run is still to do

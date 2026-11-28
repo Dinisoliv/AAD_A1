@@ -890,6 +890,78 @@ static void test_engines_on(const char *file_name)
   free(f.data);
 }
 
+// 6b. an engine range that crosses a point where higher digits change (the SHA1 instruction engines precompute rounds per piece of counters,
+//     CUDA per thread): every engine must still find exactly the hits of the scalar engine
+static void test_engines_around(const char *file_name,u64_t first,u64_t count)
+{
+  enum { MAX_HITS = 256 };
+  static u64_t ref[MAX_HITS],got[MAX_HITS];
+  file_buf_t f;
+  search_job_t job;
+  char what[300];
+
+  if(prepare_file(file_name,16,&f,&job) != 0)
+  {
+    check(0,file_name);
+    return;
+  }
+  int n_ref = search_scalar(&job,first,count,ref,MAX_HITS);
+  qsort(ref,(size_t)n_ref,sizeof(u64_t),compare_u64);
+  for(int e = 0;e < N_ENGINES;e++)
+  {
+    if(engines[e].fn == search_scalar)
+      continue;
+    memset(got,0,sizeof(got));
+    int n = engines[e].fn(&job,first,count,got,MAX_HITS);
+    if(n == n_ref)
+      qsort(got,(size_t)n,sizeof(u64_t),compare_u64);
+    snprintf(what,sizeof(what),"%s on %s: same %d hits as scalar on %llu counters from %llu (across a digit carry)",
+             engines[e].name,file_name,n_ref,(unsigned long long)count,(unsigned long long)first);
+    check(n_ref > 0 && n == n_ref && memcmp(got,ref,(size_t)n * sizeof(u64_t)) == 0,what);
+  }
+  free(f.data);
+}
+
+#ifdef AAD_HW_SHA
+// 6c. the SHA1 instruction core (x86 SHA-NI or ARM): hwsha_update() = sha1_update() for random states and chunks; fast path used where expected
+static void test_hwsha_core(void)
+{
+  int ok = 1,whole;
+  file_buf_t f;
+  search_job_t job;
+
+  for(int k = 0;k < 10000 && ok;k++)
+  {
+    u32_t chunk[16],h1[5],h2[5];
+    for(int i = 0;i < 16;i++)
+      chunk[i] = ((u32_t)pseudo_random_byte() << 24) | ((u32_t)pseudo_random_byte() << 16) | ((u32_t)pseudo_random_byte() << 8) | pseudo_random_byte();
+    for(int i = 0;i < 5;i++)
+      h1[i] = h2[i] = ((u32_t)pseudo_random_byte() << 24) | ((u32_t)pseudo_random_byte() << 16) | ((u32_t)pseudo_random_byte() << 8) | pseudo_random_byte();
+    sha1_update(chunk,h1);
+    hwsha_update(chunk,h2);
+    ok = (memcmp(h1,h2,sizeof(h1)) == 0);
+  }
+  check(ok,"SHA1 instructions: hwsha_update() = sha1_update() for 10000 random states and chunks");
+  ok = 1;
+  if(prepare_file("examples/example_frame_001_original.png",32,&f,&job) == 0)
+  {
+    ok = ok && hwsha_piece(&job,&whole) == 10000000u && !whole; // digits at 27..38: 7 digits at offset >= 32
+    free(f.data);
+  }
+  if(prepare_file("examples/example_frame_001.ppm.gz",32,&f,&job) == 0)
+  {
+    ok = ok && hwsha_piece(&job,&whole) != 0 && whole;          // digits at 32..43: words 0-7 never change
+    free(f.data);
+  }
+  if(prepare_file(small_ppm,32,&f,&job) == 0)
+  {
+    ok = ok && hwsha_piece(&job,&whole) == 0;                   // 2 tail chunks: generic engine (SD)
+    free(f.data);
+  }
+  check(ok,"SHA1 instructions: fast path for PNG (pieces of 10^7 counters) and GZIP (whole range); generic for a 2-chunk PPM");
+}
+#endif
+
 static void test_engines(void)
 {
   char what[100];
@@ -901,6 +973,11 @@ static void test_engines(void)
   test_engines_on("examples/deti_4_2_37_original.pdf");
   test_engines_on("examples/example_frame_001_original.png");
   test_engines_on("examples/example_frame_001.ppm.gz");
+  test_engines_around("examples/example_frame_001_original.png",10000000u - 100001u,600003u);
+  test_engines_around("examples/deti_4_2_37_original.pdf",10000000u - 100001u,600003u);
+#ifdef AAD_HW_SHA
+  test_hwsha_core();
+#endif
   if(N_ENGINES == 1)
     printf("  (only the scalar engine is registered: add engines to aad_engines.h and they are compared here automatically)\n");
 }

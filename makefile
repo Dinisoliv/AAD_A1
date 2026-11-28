@@ -72,7 +72,11 @@ SEARCH_CFLAGS  = -march=native -Wall -Wextra -Wshadow -Werror -O3 -fopenmp
 # macOS (Apple clang has no -fopenmp): OpenMP through Homebrew libomp if installed (brew install libomp),
 # otherwise built without it (the omp engines are then simply not registered); Linux flags above are unchanged
 ifeq ($(shell uname -s),Darwin)
-LIBOMP_DIR     = $(firstword $(wildcard /opt/homebrew/opt/libomp /usr/local/opt/libomp))
+# Apple ARM: clang's -march=native means plain armv8 (no crypto extension, so no armsha* engines); -mcpu=native is the real CPU
+ifeq ($(shell uname -m),arm64)
+SEARCH_CFLAGS := $(subst -march=native,-mcpu=native,$(SEARCH_CFLAGS))
+endif
+LIBOMP_DIR    = $(firstword $(wildcard /opt/homebrew/opt/libomp /usr/local/opt/libomp))
 ifneq ($(LIBOMP_DIR),)
 SEARCH_CFLAGS := $(subst -fopenmp,-Xpreprocessor -fopenmp -I$(LIBOMP_DIR)/include,$(SEARCH_CFLAGS))
 SEARCH_LDLIBS  = -L$(LIBOMP_DIR)/lib -lomp
@@ -82,7 +86,8 @@ endif
 endif
 SEARCH_LIBS    = -lm $(SEARCH_LDLIBS)
 SEARCH_HEADERS = aad_data_types.h aad_sha1.h aad_sha1_cpu.h aad_png_crc.h aad_search.h aad_file_core.h \
-                 aad_formats.h aad_engines.h aad_engine_scalar.h aad_engine_simd.h aad_engine_openmp.h aad_engine_wasm.h \
+                 aad_formats.h aad_engines.h aad_engine_scalar.h aad_engine_simd.h aad_engine_openmp.h aad_engine_shani.h \
+                 aad_engine_wasm.h \
                  aad_bench.h aad_ppm.h aad_net.h makefile
 
 # CUDA engine in sha1_search / search_tests: make CUDA=1 ...  (or export CUDA=1 on the GPU machine)
