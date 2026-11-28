@@ -130,7 +130,13 @@ or more machines; they have separate memory and cooperate only through messages.
   their way (each rank reports how many it sent).
 - **MPF** `-B SECONDS -r REPEATS`: CSV in the format of `sha1_search -B`, one line per rank and a total line (engine
   `mpi`); the total is the sum of the ranks' own rates (a rank with long engine calls runs past SECONDS, so dividing
-  everything by the longest time would wrongly lower the total); energy only when every rank is on rank 0's machine.
+  everything by the longest time would wrongly lower the total).
+- **MPJ** a rank only sees STOP between engine calls, and a full `omp` batch takes ~1 s; in search mode each rank
+  sizes its calls to ~0.25 s of work from its own measured speed (at most its engine's batch, so a GPU keeps its big
+  batch), so every rank stops within ~0.25 s of a hit; the summary reports the time to the hit.
+- **MPK** energy on any number of machines: on each machine the lowest rank on that host reads that machine's CPU
+  (RAPL) and GPU (NVML) energy around each run; rank 0 adds the machines; if any machine cannot read a counter, that
+  total is NA (never a sum that silently misses a machine).
 - **MPG** `-T` (`make mpi_test`): all ranks search one fixed range at 16 bits (slots of 2^16, a count that is not a
   multiple of the slot, engine calls of 5000 + 1000 x rank counters); rank 0 gathers every hit (`MPI_Gatherv`) and
   compares the set with scalar, each hit checked with a full SHA1. Checked by breaking the splitting on purpose:

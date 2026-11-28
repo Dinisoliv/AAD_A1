@@ -32,14 +32,21 @@
 //      in total, median of the runs; the total is the SUM of the ranks' own attempts/min: each rank stops at its first
 //      engine call that ends after SECONDS, so a rank with long calls (omp ~1 s) runs a bit longer, and dividing all
 //      attempts by that longest time would wrongly lower the total (measured: GPU + CPU below the GPU alone); CSV in the format of sha1_search -B:
-//      one line per rank (its engine) and a total line (engine "mpi"); energy (RAPL CPU, NVML GPU) is read by rank 0
-//      and only reported when every rank runs on rank 0's machine (otherwise it would miss the other machines)
+//      one line per rank (its engine) and a total line (engine "mpi"), with the energy of MPK
+// MPK: energy on any number of machines: on each machine ONE rank (the lowest rank on that host) reads that machine's
+//      CPU (RAPL) and GPU (NVML) energy before and after each run (after a barrier, so every rank of the machine has
+//      finished); rank 0 adds the machines; if any machine cannot read a counter, that total is NA (never a sum that
+//      silently misses a machine)
 // MPG: test mode (-T): all ranks search the SAME fixed range at 16 bits (small slots, a count that is not a multiple
 //      of the slot, so the split is uneven; engine calls of 5000 + 1000 x rank counters, so each slot takes several
 //      calls, as in a real search where a slot is much bigger than a batch, and each rank its own size); -E LIST:
 //      every rank tests its own engine in the same run (a mixed test); rank 0 gathers every hit (MPI_Gatherv) and compares the set with the
 //      scalar engine on the same range, and checks each hit with a full SHA1; without -e: every engine, in turn
 // MPH: the single-core warning: a multi-core engine (omp*) in a rank that may run on one core only (Linux)
+// MPJ: STOP is only seen between engine calls, and a full batch can take ~1 s (omp: 2^28 counters); in search mode each
+//      rank sizes its calls to ~CALL_SECONDS of work from its own measured speed (never more than its engine's batch,
+//      so a GPU keeps its big batch), so every rank stops within ~0.25 s of a hit; the summary reports the time TO
+//      the hit (rank 0's clock) and the sum of the ranks' rates (as in MPF)
 // MPI: -E LIST gives each rank its own engine (e.g. GPU + CPU in one search); MPI's own way, the colon syntax
 //      (mpirun -np 1 ./sha1_mpi -e cuda F : -np 1 ./sha1_mpi -e omp F), crashes the mpirun of Ubuntu's Open MPI
 //      5.0.10 / PRRTE 3.0.13 (a segfault even with a hello-world program), so the choice is made inside the
@@ -75,6 +82,8 @@
 #define TEST_CHUNK       5000ull // engine calls of at most 5000 + 1000 x rank counters: several per slot, the last
                                  // one partial, and a different size on each rank (like ranks with different engines)
 #define NAME_SIZE        256
+#define CALL_SECONDS     0.25         // MPJ: target time of one engine call in search mode
+#define FIRST_CALL       (1ull << 24) // MPJ: the first call, before the speed of the rank is known
 
 // rank 0's settings, broadcast to every rank (MPA)
 typedef struct
@@ -188,6 +197,8 @@ static u64_t next_chunk(u64_t batch,u64_t first,int slot_bits,u64_t end,u64_t *s
 static int search(const engine_info_t *e,const search_job_t *job,const settings_t *s,const file_buf_t *f,const char *out_name)
 {
   u64_t my_slot = (u64_t)rank,pos = 0,attempts = 0,hits[16],found_counter = 0;
+  u64_t cap = (e->batch < FIRST_CALL) ? e->batch : FIRST_CALL; // MPJ
+  double hit_seconds = 0.0;
   int sent = 0,received = 0,found = 0,stop = 0,flag,status = 0;
   file_buf_t g = { NULL,0 };
   char hex[41] = "";
@@ -205,15 +216,22 @@ static int search(const engine_info_t *e,const search_job_t *job,const settings_
   while(!stop)
   {
     {
-      u64_t n,c = next_chunk(e->batch,s->first,s->slot_bits,~(u64_t)0,&my_slot,&pos,&n);
+      u64_t n,c = next_chunk(cap,s->first,s->slot_bits,~(u64_t)0,&my_slot,&pos,&n);
       if(n == 0)
       {
         if(rank == 0)
           fprintf(stderr,"the counter wrapped around without a hit\n");
         MPI_Abort(MPI_COMM_WORLD,1);
       }
+      double tc = MPI_Wtime();
       int h = e->fn(job,c,n,hits,16);
+      tc = MPI_Wtime() - tc;
       attempts += n;
+      if(tc > 0.0)
+      { // MPJ: the next call takes ~CALL_SECONDS at this rank's speed (at least 2^16, at most the engine's batch)
+        double want = (double)n / tc * CALL_SECONDS;
+        cap = (want >= (double)e->batch) ? e->batch : (want < 65536.0) ? 65536u : (u64_t)want;
+      }
       if(h > 0)
       { // MPC: hits are in increasing order, the first one is enough
         if(rank == 0)
@@ -255,6 +273,7 @@ static int search(const engine_info_t *e,const search_job_t *job,const settings_
         if(found)
         { // MPD: STOP to everybody (a small message: MPI_Send returns at once)
           char one = 1;
+          hit_seconds = MPI_Wtime() - t0;
           for(int r = 1;r < n_ranks;r++)
             MPI_Send(&one,1,MPI_CHAR,r,TAG_STOP,MPI_COMM_WORLD);
           stop = 1;
@@ -300,21 +319,24 @@ static int search(const engine_info_t *e,const search_job_t *job,const settings_
       u64_t counter;
       MPI_Recv(&counter,1,MPI_UINT64_T,MPI_ANY_SOURCE,TAG_HIT,MPI_COMM_WORLD,MPI_STATUS_IGNORE);
     }
-    double total = 0.0,longest = 0.0;
+    double total = 0.0,longest = 0.0,rate = 0.0;
     for(int r = 0;r < n_ranks;r++)
     {
       printf("  rank %d (%s, %s): %.4g attempts in %.1f s, %.4g attempts/min\n",r,&machines[r * NAME_SIZE],&rank_engines[r * 64],
              all[3 * r],all[3 * r + 1],60.0 * all[3 * r] / all[3 * r + 1]);
       total += all[3 * r];
+      rate += 60.0 * all[3 * r] / all[3 * r + 1];
       if(all[3 * r + 1] > longest)
         longest = all[3 * r + 1];
     }
-    printf("  total (mpi, %d ranks): %.4g attempts in %.1f s, %.4g attempts/min\n",n_ranks,total,longest,60.0 * total / longest);
+    printf("  total (mpi, %d ranks): %.4g attempts, %.4g attempts/min (sum of the ranks); last rank stopped after %.1f s\n",
+           n_ranks,total,rate,longest);
     if(found)
     {
       if(save_file(out_name,&g) != 0)
         status = 1;
-      printf("hit: counter %llu (checked with a full SHA1)\n%s  %s\n",(unsigned long long)found_counter,hex,out_name);
+      printf("hit: counter %llu after %.1f s (checked with a full SHA1)\n%s  %s\n",(unsigned long long)found_counter,hit_seconds,
+             hex,out_name);
     }
     free(all);
     free(machines);
@@ -349,6 +371,15 @@ static u64_t bench_slots(const engine_info_t *e,const search_job_t *job,const se
   return attempts;
 }
 
+// MPK: 1 if no lower rank runs on the same host as rank r (hosts: every rank's host name, 64 bytes each)
+static int first_on_host(const char *hosts,int r)
+{
+  for(int q = 0;q < r;q++)
+    if(strcmp(&hosts[q * 64],&hosts[r * 64]) == 0)
+      return 0;
+  return 1;
+}
+
 static int benchmark(const engine_info_t *e,const search_job_t *job,const settings_t *s,const char *file_name,
                      const char *label,const char *csv_name)
 {
@@ -357,7 +388,7 @@ static int benchmark(const engine_info_t *e,const search_job_t *job,const settin
   double gpu_per_joule[BENCH_MAX_REPEATS];
   char machine[NAME_SIZE],*machines = NULL,engine[64],*rank_engines = NULL,date[32],host[64] = "?",*hosts = NULL;
   int n_hits,repeats = (s->repeats < 1) ? 1 : (s->repeats > BENCH_MAX_REPEATS) ? BENCH_MAX_REPEATS : s->repeats;
-  int same_machine = 1,status = 0;
+  int n_machines = 0,reader = 1,status = 0;
   double *all = NULL;
   FILE *fp = NULL;
   time_t now = time(NULL);
@@ -370,23 +401,29 @@ static int benchmark(const engine_info_t *e,const search_job_t *job,const settin
   snprintf(engine,sizeof(engine),"%s",e->name);
   if(rank == 0)
   {
-    all = (double *)malloc(3u * (size_t)n_ranks * sizeof(double));
+    all = (double *)malloc(5u * (size_t)n_ranks * sizeof(double));
     machines = (char *)malloc((size_t)n_ranks * NAME_SIZE);
     rank_engines = (char *)malloc((size_t)n_ranks * 64u);
-    hosts = (char *)malloc((size_t)n_ranks * 64u);
   }
+  hosts = (char *)malloc((size_t)n_ranks * 64u); // every rank needs every host name (MPK)
   MPI_Gather(machine,NAME_SIZE,MPI_CHAR,machines,NAME_SIZE,MPI_CHAR,0,MPI_COMM_WORLD);
   MPI_Gather(engine,64,MPI_CHAR,rank_engines,64,MPI_CHAR,0,MPI_COMM_WORLD);
-  MPI_Gather(host,64,MPI_CHAR,hosts,64,MPI_CHAR,0,MPI_COMM_WORLD);
+  MPI_Allgather(host,64,MPI_CHAR,hosts,64,MPI_CHAR,MPI_COMM_WORLD);
+  for(int r = 0;r < n_ranks;r++)
+    if(first_on_host(hosts,r))
+    { // MPK: rank r reads the energy of its machine
+      n_machines++;
+      if(r == rank)
+        reader = 1;
+    }
+    else if(r == rank)
+      reader = 0;
   if(rank == 0)
   {
-    for(int r = 1;r < n_ranks;r++)
-      if(strcmp(&hosts[r * 64],hosts) != 0)
-        same_machine = 0;
     strftime(date,sizeof(date),"%Y-%m-%d %H:%M",localtime(&now));
-    printf("benchmark: %d ranks, %s (%d tail chunk%s), %d x %.0f s after %.0f s warm-up%s\n",n_ranks,file_name,
-           job->n_tail_chunks,(job->n_tail_chunks == 1) ? "" : "s",repeats,s->bench_seconds,BENCH_WARMUP_SECONDS,
-           same_machine ? "" : " (several machines: no energy)");
+    printf("benchmark: %d ranks on %d machine%s, %s (%d tail chunk%s), %d x %.0f s after %.0f s warm-up\n",n_ranks,
+           n_machines,(n_machines == 1) ? "" : "s (energy: the sum of the machines)",file_name,job->n_tail_chunks,
+           (job->n_tail_chunks == 1) ? "" : "s",repeats,s->bench_seconds,BENCH_WARMUP_SECONDS);
     fflush(stdout);
     if(csv_name != NULL)
     {
@@ -407,37 +444,49 @@ static int benchmark(const engine_info_t *e,const search_job_t *job,const settin
     rapl_t r0,r1;
     gpu_energy_t g0,g1;
     memset(&r0,0,sizeof(r0));
-    memset(&g0,0,sizeof(g0)); // (read only on rank 0)
+    memset(&g0,0,sizeof(g0)); // (read only by the energy reader of each machine, MPK)
     MPI_Barrier(MPI_COMM_WORLD); // every rank starts the run together
-    if(rank == 0)
+    if(reader)
     {
       rapl_read(&r0);
       gpu_energy_read(&g0);
     }
     u64_t attempts = bench_slots(e,job,s,s->bench_seconds,&slot,&pos,&elapsed,&n_hits);
-    double mine[3] = { (double)attempts,elapsed,(double)n_hits };
-    MPI_Gather(mine,3,MPI_DOUBLE,all,3,MPI_DOUBLE,0,MPI_COMM_WORLD); // returns when every rank has finished the run
+    MPI_Barrier(MPI_COMM_WORLD); // MPK: every rank of every machine has finished the run
+    double cpu_j = NAN,gpu_j = NAN;
+    if(reader)
+    {
+      gpu_energy_read(&g1);
+      rapl_read(&r1);
+      cpu_j = rapl_joules(&r0,&r1);
+      gpu_j = gpu_joules(&g0,&g1);
+    }
+    double mine[5] = { (double)attempts,elapsed,(double)n_hits,cpu_j,gpu_j };
+    MPI_Gather(mine,5,MPI_DOUBLE,all,5,MPI_DOUBLE,0,MPI_COMM_WORLD);
     if(rank != 0)
       continue;
-    gpu_energy_read(&g1);
-    rapl_read(&r1);
-    double total = 0.0,longest = 0.0,hits = 0.0,rate = 0.0;
+    double total = 0.0,longest = 0.0,hits = 0.0,rate = 0.0,joules = 0.0,gjoules = 0.0;
     for(int r = 0;r < n_ranks;r++)
     {
-      total += all[3 * r];
-      hits += all[3 * r + 2];
-      rate += 60.0 * all[3 * r] / all[3 * r + 1]; // MPF: the sum of the ranks' own rates (see below)
-      if(all[3 * r + 1] > longest)
-        longest = all[3 * r + 1];
+      total += all[5 * r];
+      hits += all[5 * r + 2];
+      rate += 60.0 * all[5 * r] / all[5 * r + 1]; // MPF: the sum of the ranks' own rates (see below)
+      if(all[5 * r + 1] > longest)
+        longest = all[5 * r + 1];
     }
-    double joules = same_machine ? rapl_joules(&r0,&r1) : NAN,gjoules = same_machine ? gpu_joules(&g0,&g1) : NAN;
+    for(int r = 0;r < n_ranks;r++)
+      if(first_on_host(hosts,r))
+      { // MPK: one reading per machine; NAN (a machine without that counter) makes the sum NAN
+        joules += all[5 * r + 3];
+        gjoules += all[5 * r + 4];
+      }
     rank_per_min[run] = 60.0 * all[0] / all[1];
     total_per_min[run] = rate;
     per_joule[run] = (isnan(joules) || joules <= 0.0) ? NAN : total / joules;
     gpu_per_joule[run] = (isnan(gjoules) || gjoules <= 0.0) ? NAN : total / gjoules;
     printf("  run %d: total %.4g attempts/min",run + 1,total_per_min[run]);
     for(int r = 0;r < n_ranks;r++)
-      printf("%s rank %d %.4g",(r == 0) ? " (" : ",",r,60.0 * all[3 * r] / all[3 * r + 1]);
+      printf("%s rank %d %.4g",(r == 0) ? " (" : ",",r,60.0 * all[5 * r] / all[5 * r + 1]);
     printf(")");
     if(!isnan(per_joule[run]))
       printf(", CPU %.1f W, %.4g attempts/J",joules / longest,per_joule[run]);
@@ -449,10 +498,10 @@ static int benchmark(const engine_info_t *e,const search_job_t *job,const settin
     { // one line per rank (its engine, no energy: shared by all ranks) and one total line (engine "mpi")
       for(int r = 0;r < n_ranks;r++)
         fprintf(fp,"%s,%s-rank%d,\"%s\",%s,%s,%d,%d,%.3f,%.0f,%.0f,%.0f,NA,NA,NA,NA,NA\n",date,label,r,&machines[r * NAME_SIZE],
-                &rank_engines[r * 64],file_name,job->n_tail_chunks,job->zero_bits,all[3 * r + 1],all[3 * r],
-                60.0 * all[3 * r] / all[3 * r + 1],all[3 * r + 2]);
-      fprintf(fp,"%s,%s,\"%d ranks on %s%s\",mpi,%s,%d,%d,%.3f,%.0f,%.0f,%.0f,",date,label,n_ranks,hosts,
-              same_machine ? "" : " and other machines",file_name,job->n_tail_chunks,job->zero_bits,longest,total,
+                &rank_engines[r * 64],file_name,job->n_tail_chunks,job->zero_bits,all[5 * r + 1],all[5 * r],
+                60.0 * all[5 * r] / all[5 * r + 1],all[5 * r + 2]);
+      fprintf(fp,"%s,%s,\"%d ranks on %d machine%s (rank 0: %s)\",mpi,%s,%d,%d,%.3f,%.0f,%.0f,%.0f,",date,label,n_ranks,
+              n_machines,(n_machines == 1) ? "" : "s",hosts,file_name,job->n_tail_chunks,job->zero_bits,longest,total,
               total_per_min[run],hits);
       if(isnan(per_joule[run]))
         fprintf(fp,"NA,NA,");
@@ -485,8 +534,8 @@ static int benchmark(const engine_info_t *e,const search_job_t *job,const settin
     free(all);
     free(machines);
     free(rank_engines);
-    free(hosts);
   }
+  free(hosts);
   return status;
 }
 
