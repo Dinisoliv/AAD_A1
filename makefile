@@ -61,6 +61,7 @@ NVCC_GENCODE = $(foreach a,$(subst sm_,,$(CUDA_ARCHS)),-gencode arch=compute_$(a
 #   make bench LABEL=x   3 x 60 s benchmark of ENGINE (default scalar) on BENCH_FILE, appended to results.csv
 #                        e.g.  make bench LABEL=thinkpad ENGINE=scalar BENCH_FILE=examples/example_frame_001.ppm
 #   make clean           remove every compiled program
+#   make sha1_mpi        build the MPI search program (needs mpicc); make mpi_test runs its test mode with 3 ranks
 #
 # SEARCH_CFLAGS: the same strict flags as the teacher's programs; an engine that needs more (OpenMP: -fopenmp)
 #                adds them here, in one place
@@ -108,7 +109,7 @@ ENGINE     = scalar
 BENCH_FILE = examples/example_frame_001.ppm
 THREADS    = 1 2 4 6 8 10 12 14 16 18 20
 
-.PHONY:	all test bench scaling clean cuda_resources cuda_blocks cuda_variants
+.PHONY:	all test bench scaling clean mpi_test cuda_resources cuda_blocks cuda_variants
 
 all:	sha1_search search_tests sha1_file sha1_server sha1_client
 
@@ -128,6 +129,19 @@ sha1_server:	sha1_server.c $(SEARCH_HEADERS)
 
 sha1_client:	sha1_client.c $(SEARCH_HEADERS)
 	cc $(SEARCH_CFLAGS) $< -o $@ $(SEARCH_LIBS)
+
+# MPI (Group 2): mpirun -np P [--bind-to none] ./sha1_mpi -e ENGINE FILE; needs mpicc (Open MPI or MPICH), so it is
+# not part of make all; make mpi_test runs the MPI test mode with 3 ranks on every example file (every engine), then
+# once with a different engine per rank (-E MPI_MIX; e.g. make mpi_test MPI_MIX=cuda,omp on the GPU machine)
+MPI_RANKS = 3
+MPI_MIX   = scalar,omp_scalar
+sha1_mpi:	sha1_mpi.c $(SEARCH_HEADERS)
+	mpicc $(SEARCH_CFLAGS) $< -o $@ $(SEARCH_LIBS)
+
+mpi_test:	sha1_mpi
+	for f in examples/example_frame_001.ppm examples/deti_4_2_37_original.pdf examples/example_frame_001_original.png \
+	         examples/example_frame_001.ppm.gz; do mpirun -np $(MPI_RANKS) --oversubscribe ./sha1_mpi -T $$f || exit 1; done
+	mpirun -np $(MPI_RANKS) --oversubscribe ./sha1_mpi -T -E $(MPI_MIX) examples/example_frame_001_original.png
 
 sha1_file:	sha1_file.c aad_data_types.h aad_sha1.h aad_sha1_cpu.h aad_file_core.h makefile
 	cc $(SEARCH_CFLAGS) $< -o $@ $(SEARCH_LDLIBS)
@@ -213,7 +227,7 @@ clean:
 	rm -f sha1_cuda_test sha1_cuda_kernel.cubin
 	rm -f parse_png
 	rm -f a.out
-	rm -f sha1_search search_tests sha1_file test_midstate test_nonce sha1_server sha1_client
+	rm -f sha1_search search_tests sha1_file test_midstate test_nonce sha1_server sha1_client sha1_mpi
 	rm -f cuda_step1 cuda_step2 cuda_tune search_cuda_kernel.cubin
 	rm -f aad_engine_metal.o
 

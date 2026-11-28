@@ -44,6 +44,7 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 | 2026-11-25 | Dinis | RTX 4090: 32-bit hits on all 4 formats with `cuda`; PNG/GZIP benchmark after the late digits |
 | 2026-11-25 | André | SHA-NI engines (branch `shani`, not merged yet) |
 | 2026-11-25 | Rafael | Server + clients on the new `main` (PNG CRC tables, macOS + Linux clients, stop within one batch); OpenMP on the Mac; Metal engine; edge-of-range engine test; fast Metal kernel; Metal energy (powermetrics); quiet M5 OpenMP curve |
+| 2026-11-28 | André | MPI search program `sha1_mpi` (interleaved slots, hits checked and saved by rank 0, STOP without waiting, benchmark + test mode, `-E` engine per rank) |
 
 ## Status
 
@@ -79,7 +80,7 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 | Extra file type front-end | mandatory | ✅ GZIP | André |
 | CUDA engine | mandatory | ✅ all 4 formats (fast kernels) | Dinis |
 | CUDA tuning | recommended | ✅ `cuda_tune`, v1 → final +40 % (PPM) | Dinis |
-| MPI | recommended | ⬜ | |
+| MPI | recommended | ✅ `sha1_mpi` (branch `mpi`): any engine per rank (`-E cuda,omp`), GPU + CPU in one search; 2 machines ⏳ | André |
 | WebAssembly ± SIMD | recommended / optional | ⬜ | |
 | SHA hardware instructions | optional | ⬜ on `main` (SHA-NI on branch `shani`) | André |
 | Energy: GPU | recommended | ✅ NVML; power-limit sweep | Dinis |
