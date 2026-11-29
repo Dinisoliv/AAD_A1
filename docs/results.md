@@ -124,6 +124,30 @@ Benchmarks (`sha1_search -B`, median of the runs):
 | 2026-11-26 | m5-busy-all-run2 | Apple M5 (10 cores), all cores, busy | omp | `example_frame_001.ppm.gz` (1) | 3 x 5 s | 2.89e9 | 4.81e+07 | NA |
 | 2026-11-26 | m5-busy-all-run2 | Apple M5 (10 cores), all cores, busy | omp_armsha (x4 inside) | `example_frame_001.ppm.gz` (1) | 3 x 5 s | 6.27e9 | 1.04e+08 | NA |
 | 2026-11-26 | m5-busy-all-run2 | Apple M5 (10 cores), all cores, busy | omp_armsha (x8 inside) | `example_frame_001.ppm.gz` (1) | 3 x 5 s | 6.42e9 | 1.07e+08 | NA |
+| 2026-11-25 | laptop-native | Intel Core i7-1355U (2P+8E, 12 threads), mode not recorded | scalar | `example_frame_001.ppm` (1) | 1 x 60 s | 9.23e8 | 1.54e+07 | NA |
+| 2026-11-25 | laptop-native | Intel Core i7-1355U (2P+8E, 12 threads), mode not recorded | avx2 | `example_frame_001.ppm` (1) | 1 x 60 s | 2.38e9 | 3.97e+07 | NA |
+| 2026-11-25 | laptop-native | Intel Core i7-1355U (2P+8E, 12 threads), mode not recorded | omp | `example_frame_001.ppm` (1) | 1 x 61 s | 1.16e10 | 1.93e+08 | NA |
+| 2026-11-28 | i7-1355U-ac-balanced | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced | scalar | `example_frame_001.ppm` (1) | 3 x 60 s | 9.25e8 | 1.54e+07 | CPU 11.8 W, 1.31e6 attempts/J |
+| 2026-11-28 | i7-1355U-ac-balanced | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced | avx2 | `example_frame_001.ppm` (1) | 3 x 60 s | 2.38e9 | 3.97e+07 | CPU 12.2 W, 3.25e6 attempts/J |
+| 2026-11-28 | i7-1355U-ac-balanced | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced | omp | `example_frame_001.ppm` (1) | 3 x 61 s | 1.03e10 | 1.72e+08 | CPU 24.0 W, 7.15e6 attempts/J |
+| 2026-11-28 | i7-1355U-ac-balanced | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced | scalar | `deti_4_2_37_original.pdf` (1) | 3 x 60 s | 9.31e8 | 1.55e+07 | CPU 11.8 W, 1.32e6 attempts/J |
+| 2026-11-28 | i7-1355U-ac-balanced | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced | avx2 | `deti_4_2_37_original.pdf` (1) | 3 x 60 s | 2.56e9 | 4.26e+07 | CPU 12.3 W, 3.47e6 attempts/J |
+| 2026-11-28 | i7-1355U-ac-balanced | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced | omp | `deti_4_2_37_original.pdf` (1) | 3 x 61 s | 1.11e10 | 1.85e+08 | CPU 24.0 W, 7.69e6 attempts/J |
+| 2026-11-28 | i7-1355U-ac-balanced | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced | scalar | `example_frame_001_original.png` (1) | 3 x 60 s | 8.97e8 | 1.5e+07 | CPU 11.4 W, 1.31e6 attempts/J |
+| 2026-11-28 | i7-1355U-ac-balanced | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced | avx2 | `example_frame_001_original.png` (1) | 3 x 60 s | 2.16e9 | 3.6e+07 | CPU 12.1 W, 2.97e6 attempts/J |
+| 2026-11-28 | i7-1355U-ac-balanced | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced | omp | `example_frame_001_original.png` (1) | 3 x 62 s | 9.68e9 | 1.61e+08 | CPU 24.0 W, 6.72e6 attempts/J |
+| 2026-11-28 | i7-1355U-ac-balanced | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced | scalar | `example_frame_001.ppm.gz` (1) | 3 x 60 s | 9.34e8 | 1.56e+07 | CPU 11.6 W, 1.34e6 attempts/J |
+| 2026-11-28 | i7-1355U-ac-balanced | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced | avx2 | `example_frame_001.ppm.gz` (1) | 3 x 60 s | 2.56e9 | 4.26e+07 | CPU 12.3 W, 3.47e6 attempts/J |
+| 2026-11-28 | i7-1355U-ac-balanced | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced | omp | `example_frame_001.ppm.gz` (1) | 3 x 61 s | 1.12e10 | 1.86e+08 | CPU 24.0 W, 7.75e6 attempts/J |
+| 2026-11-28 | i7-1355U-ac-performance | Intel Core i7-1355U (2P+8E, 12 threads), AC, Performance | omp | `example_frame_001.ppm` (1) | 3 x 61 s | 1.02e10 | 1.7e+08 | CPU 24.0 W, 7.04e6 attempts/J |
+| 2026-11-28 | i7-1355U-ac-powersaver | Intel Core i7-1355U (2P+8E, 12 threads), AC, Power Saver | omp | `example_frame_001.ppm` (1) | 3 x 61 s | 4.43e9 | 7.39e+07 | CPU 9.5 W, 7.71e6 attempts/J |
+| 2026-11-28 | i7-1355U-battery-balanced | Intel Core i7-1355U (2P+8E, 12 threads), battery, Balanced | omp | `example_frame_001.ppm` (1) | 3 x 61 s | 6.61e9 | 1.1e+08 | CPU 12.7 W, 8.64e6 attempts/J |
+| 2026-11-29 | i7-1355U-ac-balanced-t1 | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, 1 thread | omp | `example_frame_001.ppm` (1) | 3 x 20 s | 2.38e9 | 3.97e+07 | CPU 12.2 W, 3.25e6 attempts/J |
+| 2026-11-29 | i7-1355U-ac-balanced-t2 | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, 2 threads | omp | `example_frame_001.ppm` (1) | 3 x 20 s | 4.75e9 | 7.91e+07 | CPU 18.1 W, 4.38e6 attempts/J |
+| 2026-11-29 | i7-1355U-ac-balanced-t4 | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, 4 threads | omp | `example_frame_001.ppm` (1) | 3 x 22 s | 6.65e9 | 1.11e+08 | CPU 22.3 W, 4.96e6 attempts/J |
+| 2026-11-29 | i7-1355U-ac-balanced-t6 | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, 6 threads | omp | `example_frame_001.ppm` (1) | 3 x 21 s | 8.29e9 | 1.38e+08 | CPU 24.7 W, 5.59e6 attempts/J |
+| 2026-11-29 | i7-1355U-ac-balanced-t8 | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, 8 threads | omp | `example_frame_001.ppm` (1) | 3 x 21 s | 9.36e9 | 1.56e+08 | CPU 24.0 W, 6.51e6 attempts/J |
+| 2026-11-29 | i7-1355U-ac-balanced-t12 | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, 12 threads | omp | `example_frame_001.ppm` (1) | 3 x 20 s | 1.04e10 | 1.74e+08 | CPU 24.0 W, 7.24e6 attempts/J |
 
 cloud-vm: 5 s test runs. thinkpad: report-quality runs (`-B 60 -r 3`, raw data in `results.csv`); runs within 0.4 % of each other;
 ≈ 6.4 min and ≈ 15 kJ per 32-bit hit; power is the whole CPU package (other cores, integrated GPU), not only this program;
@@ -135,3 +159,16 @@ m5-busy (2026-11-26, ARM SHA1 on the M5, built with `-mcpu=native`): on AC power
 reversed in round 2), so the comparison between engines is fair. Raw runs in `results.csv` (labels `m5-busy-*`; the all-cores
 run1 was even busier and is only in the CSV). `m5-busy-1core-march-native`: neon built with the old `-march=native` flags,
 same speed as the new build.
+
+i7-1355U (2026-11-25 and 2026-11-28/29, Ubuntu, same laptop as the WebAssembly runs in [Group 2](group2.md); 2 P-cores
+with hyper-threading + 8 E-cores = 12 threads; raw runs in `results.csv`): `laptop-native` = first single 60 s runs, power
+mode not recorded, no energy. `i7-1355U-ac-balanced`: all 4 formats, 3 x 60 s each, RAPL energy (whole CPU package).
+- avx2 vs scalar: 2.6-2.8x (PPM, PDF, GZIP), 2.4x (PNG); omp vs avx2: 4.3-4.5x; omp vs scalar: 10.8-12.0x.
+- The first omp run of every set is faster (1.05-1.23e10 at ~29 W) than the next two (~24 W): turbo boost (PL2) at the
+  start, then the sustained power limit; the median is the sustained speed. PPM omp on AC/Balanced: ≈ 25 s and ≈ 600 J per
+  32-bit hit.
+- Power modes (PPM, omp, 12 threads): Performance = Balanced (both held at ~24 W); Power Saver 0.43x the speed at 9.5 W;
+  battery + Balanced 0.64x the speed at 12.7 W, the best attempts/J (8.64e6, 1.21x AC/Balanced).
+- OpenMP scaling (`-t1`..`-t12`, 3 x 20 s each, AC/Balanced): 1, 2, 4, 6, 8, 12 threads = 1.00, 2.00, 2.79, 3.48, 3.93,
+  4.37x one thread (1 thread = the avx2 speed); 2 threads double it, then each extra thread adds less and the package reaches its ~24 W limit at
+  6 threads, so attempts/J keeps rising with threads (3.25e6 -> 7.24e6).
