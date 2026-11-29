@@ -21,6 +21,9 @@
 #     so after an interruption the same command continues where it stopped
 # BG: a 10 s pause before each combination (the CPU/GPU cool down a little: each one starts from the same state)
 # BH: everything is also written to bench_LABEL.log (the screen output of every run)
+# BI: only ONE copy may run (flock on bench_all.lock): two copies pin their engines to the SAME cores and each one
+#     measures about half the real speed (this happened once: the command was started twice); also a warning if any
+#     other sha1_search / sha1_mpi / sha1_client is running when it starts
 #
 
 set -u
@@ -39,6 +42,15 @@ PAUSE=${PAUSE:-10}
 FILES="examples/example_frame_001.ppm examples/deti_4_2_37_original.pdf examples/example_frame_001_original.png examples/example_frame_001.ppm.gz"
 cd "$(dirname "$0")" || exit 1
 
+# BI: one copy at a time (the lock is released automatically when this script ends, however it ends)
+if [ $DRY = 0 ]; then
+  exec 9>bench_all.lock
+  if ! flock -n 9; then
+    echo "another bench_all.sh is already running on this machine: stop it first (two copies halve each other's speed)" >&2
+    exit 1
+  fi
+fi
+
 say() { echo "$@" | tee -a "$LOG"; }
 
 # BA: the state of the machine
@@ -51,6 +63,8 @@ check_state() {
     [ -r "$ac" ] && say "AC power: $( [ "$(cat "$ac")" = 1 ] && echo plugged in || echo 'NOT plugged in (WARNING)')"
   done
   say "load average: $(cut -d' ' -f1-3 /proc/loadavg) (1, 5, 15 min; should be well below 1 for clean runs)"
+  others=$(pgrep -x 'sha1_search|sha1_mpi|sha1_client|search_tests' | tr '\n' ' ')
+  [ -n "$others" ] && say "WARNING: other search programs are running (PIDs $others): the results will be too low"
   if cat /sys/class/powercap/intel-rapl:0/energy_uj >/dev/null 2>&1; then
     say "CPU energy (RAPL): readable"
   else

@@ -21,3 +21,4 @@ sha1_client
 results/*.tmp
 wasm/build/
 bench_*.log
+bench_all.lock
