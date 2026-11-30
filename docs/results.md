@@ -49,6 +49,9 @@ Benchmarks (`sha1_search -B`, median of the runs):
 | 2026-11-23 | rtx4090-final | i9-10940X + NVIDIA GeForce RTX 4090 | cuda | `deti_4_2_37_original.pdf` (1) | 3 x 60 s | 2.44e12 | 4.07e10 | GPU 398 W, 1.02e8 attempts/J |
 | 2026-11-23 | rtx4090-final | i9-10940X + NVIDIA GeForce RTX 4090 | cuda | `example_frame_001_original.png` (1) | 3 x 60 s | 2.21e12 | 3.68e10 | GPU 397 W, 9.27e7 attempts/J |
 | 2026-11-23 | rtx4090-final | i9-10940X + NVIDIA GeForce RTX 4090 | cuda | `example_frame_001.ppm.gz` (1) | 3 x 60 s | 2.35e12 | 3.92e10 | GPU 395 W, 9.94e7 attempts/J |
+| 2026-11-23 | rtx4090-pdf | i9-10940X + NVIDIA GeForce RTX 4090 | cuda | `deti_4_2_37_original.pdf` (1) | 3 x 60 s | 2.48e+12 | 4.13e+10 | GPU 418 W, 9.88e+07 attempts/J |
+| 2026-11-25 | rtx4090-late-digits | i9-10940X + NVIDIA GeForce RTX 4090 | cuda | `example_frame_001_original.png` (1) | 3 x 60 s | 2.32e+12 | 3.87e+10 | GPU 418 W, 9.25e+07 attempts/J |
+| 2026-11-25 | rtx4090-late-digits | i9-10940X + NVIDIA GeForce RTX 4090 | cuda | `example_frame_001.ppm.gz` (1) | 3 x 60 s | 2.53e+12 | 4.21e+10 | GPU 402 W, 1.05e+08 attempts/J |
 | 2026-11-23 | m5 | Apple M5 (10 cores), on battery, Low Power Mode off | scalar | `example_frame_001.ppm` (1) | 3 x 3 s | 1.13e9 | 1.88e7 | NA (no RAPL) |
 | 2026-11-23 | m5 | Apple M5 (10 cores), on battery, Low Power Mode off | neon | `example_frame_001.ppm` (1) | 3 x 3 s | 1.93e9 | 3.21e7 | NA (no RAPL) |
 | 2026-11-24 | rtx5060-before | Intel Core Ultra 7 255H + NVIDIA GeForce RTX 5060 Laptop GPU | cuda | `example_frame_001_original.png` (1), digits at byte 0 | 2 x (3 x 10 s) | 4.48e11 | 7.46e9 | NA |
@@ -148,6 +151,53 @@ Benchmarks (`sha1_search -B`, median of the runs):
 | 2026-11-29 | i7-1355U-ac-balanced-t6 | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, 6 threads | omp | `example_frame_001.ppm` (1) | 3 x 21 s | 8.29e9 | 1.38e+08 | CPU 24.7 W, 5.59e6 attempts/J |
 | 2026-11-29 | i7-1355U-ac-balanced-t8 | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, 8 threads | omp | `example_frame_001.ppm` (1) | 3 x 21 s | 9.36e9 | 1.56e+08 | CPU 24.0 W, 6.51e6 attempts/J |
 | 2026-11-29 | i7-1355U-ac-balanced-t12 | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, 12 threads | omp | `example_frame_001.ppm` (1) | 3 x 20 s | 1.04e10 | 1.74e+08 | CPU 24.0 W, 7.24e6 attempts/J |
+| 2026-11-30 | i9-10940X-cpu | Intel Core i9-10940X (14 cores, 28 threads), GPU server | scalar | `example_frame_001.ppm` (1) | 3 x 60 s | 7.69e+08 | 1.28e+07 | NA (RAPL reading invalid) |
+| 2026-11-30 | i9-10940X-cpu | Intel Core i9-10940X (14 cores, 28 threads), GPU server | avx2 | `example_frame_001.ppm` (1) | 3 x 60 s | 3.11e+09 | 5.18e+07 | NA (RAPL reading invalid) |
+| 2026-11-30 | i9-10940X-cpu | Intel Core i9-10940X (14 cores, 28 threads), GPU server | avx512f | `example_frame_001.ppm` (1) | 3 x 60 s | 3.59e+09 | 5.98e+07 | NA (RAPL reading invalid) |
+| 2026-11-30 | i9-10940X-cpu | Intel Core i9-10940X (14 cores, 28 threads), GPU server | omp | `example_frame_001.ppm` (1) | 3 x 60 s | 5.13e+10 | 8.54e+08 | NA (RAPL reading invalid) |
+| 2026-11-30 | i9-10940X-cpu | Intel Core i9-10940X (14 cores, 28 threads), GPU server | omp | `deti_4_2_37_original.pdf` (1) | 3 x 60 s | 6.06e+10 | 1.01e+09 | NA (RAPL reading invalid) |
+| 2026-11-30 | i9-10940X-cpu | Intel Core i9-10940X (14 cores, 28 threads), GPU server | omp | `example_frame_001_original.png` (1) | 3 x 60 s | 3.80e+10 | 6.33e+08 | NA (RAPL reading invalid) |
+| 2026-11-30 | i9-10940X-cpu | Intel Core i9-10940X (14 cores, 28 threads), GPU server | omp | `example_frame_001.ppm.gz` (1) | 3 x 60 s | 6.08e+10 | 1.01e+09 | NA (RAPL reading invalid) |
+| 2026-11-30 | i9-10940X-t1 | Intel Core i9-10940X (14 cores, 28 threads), GPU server, 1 threads | omp | `example_frame_001.ppm` (1) | 3 x 23 s | 3.57e+09 | 5.95e+07 | NA (RAPL reading invalid) |
+| 2026-11-30 | i9-10940X-t2 | Intel Core i9-10940X (14 cores, 28 threads), GPU server, 2 threads | omp | `example_frame_001.ppm` (1) | 3 x 21 s | 6.81e+09 | 1.13e+08 | NA (RAPL reading invalid) |
+| 2026-11-30 | i9-10940X-t4 | Intel Core i9-10940X (14 cores, 28 threads), GPU server, 4 threads | omp | `example_frame_001.ppm` (1) | 3 x 21 s | 1.32e+10 | 2.2e+08 | NA (RAPL reading invalid) |
+| 2026-11-30 | i9-10940X-t8 | Intel Core i9-10940X (14 cores, 28 threads), GPU server, 8 threads | omp | `example_frame_001.ppm` (1) | 3 x 20 s | 2.63e+10 | 4.39e+08 | NA (RAPL reading invalid) |
+| 2026-11-30 | i9-10940X-t14 | Intel Core i9-10940X (14 cores, 28 threads), GPU server, 14 threads | omp | `example_frame_001.ppm` (1) | 3 x 20 s | 4.48e+10 | 7.47e+08 | NA (RAPL reading invalid) |
+| 2026-11-30 | i9-10940X-t20 | Intel Core i9-10940X (14 cores, 28 threads), GPU server, 20 threads | omp | `example_frame_001.ppm` (1) | 3 x 20 s | 4.76e+10 | 7.93e+08 | NA (RAPL reading invalid) |
+| 2026-11-30 | i9-10940X-t28 | Intel Core i9-10940X (14 cores, 28 threads), GPU server, 28 threads | omp | `example_frame_001.ppm` (1) | 3 x 20 s | 5.13e+10 | 8.54e+08 | NA (RAPL reading invalid) |
+| 2026-11-30 | i7-1355U-1P-clang_O2 | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, 1 P-core, clang 18 -O2 | avx2 | `example_frame_001.ppm` (1) | 3 x 60 s | 2.47e+09 | 4.11e+07 | CPU 11.7 W, 3.51e+06 attempts/J |
+| 2026-11-30 | i7-1355U-1P-clang_O3 | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, 1 P-core, clang 18 -O3 | avx2 | `example_frame_001.ppm` (1) | 3 x 60 s | 2.55e+09 | 4.24e+07 | CPU 12.4 W, 3.42e+06 attempts/J |
+| 2026-11-30 | i7-1355U-1P-gcc_O2 | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, 1 P-core, gcc 13 -O2 | avx2 | `example_frame_001.ppm` (1) | 3 x 60 s | 2.13e+09 | 3.55e+07 | CPU 11.8 W, 3.01e+06 attempts/J |
+| 2026-11-30 | i7-1355U-1P-gcc_O3 | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, 1 P-core, gcc 13 -O3 | avx2 | `example_frame_001.ppm` (1) | 3 x 60 s | 2.37e+09 | 3.95e+07 | CPU 11.9 W, 3.33e+06 attempts/J |
+| 2026-11-30 | i7-1355U-ac-balanced-1P | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, 1 P-core (taskset) | avx2 | `example_frame_001.ppm` (1) | 3 x 60 s | 2.37e+09 | 3.95e+07 | CPU 11.8 W, 3.33e+06 attempts/J |
+| 2026-11-30 | i7-1355U-ac-balanced-1E | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, 1 E-core (taskset) | avx2 | `example_frame_001.ppm` (1) | 3 x 60 s | 9.39e+08 | 1.57e+07 | CPU 6.3 W, 2.48e+06 attempts/J |
+| 2026-11-30 | i7-1355U-ac-balanced-1P | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, 1 P-core (taskset) | shani | `example_frame_001.ppm` (1) | 3 x 60 s | 8.87e+08 | 1.48e+07 | CPU 5.1 W, 2.91e+06 attempts/J |
+| 2026-11-30 | i7-1355U-ac-balanced-1P | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, 1 P-core (taskset) | shani_x2 | `example_frame_001.ppm` (1) | 3 x 60 s | 1.13e+09 | 1.88e+07 | CPU 5.3 W, 3.54e+06 attempts/J |
+| 2026-11-30 | i7-1355U-ac-balanced-1P | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, 1 P-core (taskset) | shani_x4 | `example_frame_001.ppm` (1) | 3 x 60 s | 1.13e+09 | 1.88e+07 | CPU 5.5 W, 3.41e+06 attempts/J |
+| 2026-11-30 | i7-1355U-ac-balanced-1E | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, 1 E-core (taskset) | shani_x2 | `example_frame_001.ppm` (1) | 3 x 60 s | 1.63e+09 | 2.72e+07 | CPU 4.9 W, 5.57e+06 attempts/J |
+| 2026-11-30 | rtx4090-mpi-rank0 | i9-10940X + RTX 4090, MPI 2 ranks (cuda + omp), rank 0 only | cuda | `example_frame_001.ppm` (1) | 3 x 60 s | 2.50e+12 | 4.16e+10 | see total |
+| 2026-11-30 | rtx4090-mpi-rank1 | i9-10940X + RTX 4090, MPI 2 ranks (cuda + omp), rank 1 only | omp | `example_frame_001.ppm` (1) | 3 x 60 s | 5.00e+10 | 8.33e+08 | see total |
+| 2026-11-30 | rtx4090-mpi | i9-10940X + RTX 4090, MPI 2 ranks (cuda + omp), total | mpi | `example_frame_001.ppm` (1) | 3 x 60 s | 2.55e+12 | 4.24e+10 | GPU 419 W, 1.01e+08 attempts/J (GPU energy only) |
+| 2026-11-30 | rtx4090-mpi-rank0 | i9-10940X + RTX 4090, MPI 2 ranks (cuda + omp), rank 0 only | cuda | `deti_4_2_37_original.pdf` (1) | 3 x 60 s | 2.42e+12 | 4.03e+10 | see total |
+| 2026-11-30 | rtx4090-mpi-rank1 | i9-10940X + RTX 4090, MPI 2 ranks (cuda + omp), rank 1 only | omp | `deti_4_2_37_original.pdf` (1) | 3 x 60 s | 6.03e+10 | 1e+09 | see total |
+| 2026-11-30 | rtx4090-mpi | i9-10940X + RTX 4090, MPI 2 ranks (cuda + omp), total | mpi | `deti_4_2_37_original.pdf` (1) | 3 x 60 s | 2.48e+12 | 4.13e+10 | GPU 408 W, 1.01e+08 attempts/J (GPU energy only) |
+| 2026-11-30 | rtx4090-mpi-rank0 | i9-10940X + RTX 4090, MPI 2 ranks (cuda + omp), rank 0 only | cuda | `example_frame_001_original.png` (1) | 3 x 60 s | 2.24e+12 | 3.73e+10 | see total |
+| 2026-11-30 | rtx4090-mpi-rank1 | i9-10940X + RTX 4090, MPI 2 ranks (cuda + omp), rank 1 only | omp | `example_frame_001_original.png` (1) | 3 x 60 s | 4.15e+10 | 6.91e+08 | see total |
+| 2026-11-30 | rtx4090-mpi | i9-10940X + RTX 4090, MPI 2 ranks (cuda + omp), total | mpi | `example_frame_001_original.png` (1) | 3 x 60 s | 2.28e+12 | 3.8e+10 | GPU 400 W, 9.45e+07 attempts/J (GPU energy only) |
+| 2026-11-30 | rtx4090-mpi-rank0 | i9-10940X + RTX 4090, MPI 2 ranks (cuda + omp), rank 0 only | cuda | `example_frame_001.ppm.gz` (1) | 3 x 60 s | 2.46e+12 | 4.1e+10 | see total |
+| 2026-11-30 | rtx4090-mpi-rank1 | i9-10940X + RTX 4090, MPI 2 ranks (cuda + omp), rank 1 only | omp | `example_frame_001.ppm.gz` (1) | 3 x 60 s | 6.02e+10 | 1e+09 | see total |
+| 2026-11-30 | rtx4090-mpi | i9-10940X + RTX 4090, MPI 2 ranks (cuda + omp), total | mpi | `example_frame_001.ppm.gz` (1) | 3 x 60 s | 2.52e+12 | 4.2e+10 | GPU 397 W, 1.05e+08 attempts/J (GPU energy only) |
+| 2026-11-30 | rtx4090-mpi-omp26-rank0 | i9-10940X + RTX 4090, MPI 2 ranks (cuda + omp, 26 threads), rank 0 only | cuda | `example_frame_001.ppm` (1) | 3 x 60 s | 2.48e+12 | 4.13e+10 | see total |
+| 2026-11-30 | rtx4090-mpi-omp26-rank1 | i9-10940X + RTX 4090, MPI 2 ranks (cuda + omp, 26 threads), rank 1 only | omp | `example_frame_001.ppm` (1) | 3 x 60 s | 4.99e+10 | 8.32e+08 | see total |
+| 2026-11-30 | rtx4090-mpi-omp26 | i9-10940X + RTX 4090, MPI 2 ranks (cuda + omp, 26 threads), total | mpi | `example_frame_001.ppm` (1) | 3 x 60 s | 2.53e+12 | 4.21e+10 | GPU 401 W, 1.05e+08 attempts/J (GPU energy only) |
+| 2026-11-30 | i7-1355U-ac-balanced-all | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, all 12 threads | omp_shani | `example_frame_001.ppm` (1) | 3 x 60 s | 1.23e+10 | 2.05e+08 | CPU 12.1 W, 1.69e+07 attempts/J |
+| 2026-11-30 | i7-1355U-ac-balanced-all | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, all 12 threads | omp_hybrid | `example_frame_001.ppm` (1) | 3 x 61 s | 1.22e+10 | 2.03e+08 | CPU 12.0 W, 1.67e+07 attempts/J |
+| 2026-11-30 | i7-1355U-ac-balanced-all | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, all 12 threads | omp_shani | `deti_4_2_37_original.pdf` (1) | 3 x 61 s | 8.22e+09 | 1.37e+08 | CPU 11.0 W, 1.24e+07 attempts/J |
+| 2026-11-30 | i7-1355U-ac-balanced-all | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, all 12 threads | omp_hybrid | `deti_4_2_37_original.pdf` (1) | 3 x 61 s | 8.93e+09 | 1.49e+08 | CPU 11.9 W, 1.25e+07 attempts/J |
+| 2026-11-30 | i7-1355U-ac-balanced-all | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, all 12 threads | omp_shani | `example_frame_001_original.png` (1) | 3 x 61 s | 1.07e+10 | 1.78e+08 | CPU 12.0 W, 1.49e+07 attempts/J |
+| 2026-11-30 | i7-1355U-ac-balanced-all | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, all 12 threads | omp_hybrid | `example_frame_001_original.png` (1) | 3 x 60 s | 1.07e+10 | 1.78e+08 | CPU 12.0 W, 1.46e+07 attempts/J |
+| 2026-11-30 | i7-1355U-ac-balanced-all | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, all 12 threads | omp_shani | `example_frame_001.ppm.gz` (1) | 3 x 61 s | 1.31e+10 | 2.19e+08 | CPU 12.0 W, 1.82e+07 attempts/J |
+| 2026-11-30 | i7-1355U-ac-balanced-all | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, all 12 threads | omp_hybrid | `example_frame_001.ppm.gz` (1) | 3 x 61 s | 1.29e+10 | 2.15e+08 | CPU 12.0 W, 1.78e+07 attempts/J |
 
 cloud-vm: 5 s test runs. thinkpad: report-quality runs (`-B 60 -r 3`, raw data in `results.csv`); runs within 0.4 % of each other;
 ≈ 6.4 min and ≈ 15 kJ per 32-bit hit; power is the whole CPU package (other cores, integrated GPU), not only this program;
@@ -172,3 +222,66 @@ mode not recorded, no energy. `i7-1355U-ac-balanced`: all 4 formats, 3 x 60 s ea
 - OpenMP scaling (`-t1`..`-t12`, 3 x 20 s each, AC/Balanced): 1, 2, 4, 6, 8, 12 threads = 1.00, 2.00, 2.79, 3.48, 3.93,
   4.37x one thread (1 thread = the avx2 speed); 2 threads double it, then each extra thread adds less and the package reaches its ~24 W limit at
   6 threads, so attempts/J keeps rising with threads (3.25e6 -> 7.24e6).
+
+i7-1355U, compilers (2026-11-30, `-1P-*` labels): `avx2` on 1 P-core (`taskset -c 0`), PPM, 3 x 60 s, AC/Balanced, built
+with `make CC=... ` and the `-O` level changed (everything else as in the makefile, `-march=native`):
+
+| Build | Attempts/min | vs gcc -O3 (the makefile default) |
+|---|---|---|
+| gcc 13 -O2 | 2.13e9 | 0.90x |
+| gcc 13 -O3 | 2.37e9 | 1.00x |
+| clang 18 -O2 | 2.47e9 | 1.04x |
+| clang 18 -O3 | 2.55e9 | 1.08x |
+
+- The SHA1 inner loop is the same C code for both; clang -O3 is the fastest (+8 % over the default gcc -O3), and -O3 helps
+  gcc much more (+11 %) than clang (+3 %). Energy per attempt follows speed (same ~12 W). The makefile keeps gcc -O3
+  (the default `cc` on Linux); the difference is small next to the engine choice (avx2 = 2.6x scalar).
+
+i7-1355U, SHA-NI (2026-11-30, AC/Balanced, PPM unless noted, 3 x 60 s; 1-core runs pinned with `taskset -c 0` = P-core,
+`taskset -c 4` = E-core):
+- 1 P-core: shani 8.87e8, shani_x2 1.13e9, shani_x4 1.13e9 vs avx2 2.37e9: SHA-NI is 0.48x AVX2 on a P-core (as on the
+  Core Ultra 7: the P-core's SHA unit is the limit), but at 5.3 W instead of 11.8 W, so attempts/J is about the same
+  (3.54e6 vs 3.33e6).
+- 1 E-core: shani_x2 1.63e9 vs avx2 9.39e8 = 1.74x, and 2.25x the attempts/J (5.57e6 vs 2.48e6).
+- All 12 threads, 4 formats (`-all`; `omp` from 2026-11-28 for comparison):
+
+| File | omp (AVX2) | omp_shani | omp_hybrid | omp_shani vs omp | attempts/J omp → omp_shani |
+|---|---|---|---|---|---|
+| PPM | 1.03e10 | 1.23e10 | 1.22e10 | 1.19x | 7.15e6 → 1.69e7 (2.4x) |
+| PDF | 1.11e10 | 8.22e9 | 8.93e9 | 0.74x | 7.69e6 → 1.24e7 (1.6x) |
+| PNG | 9.68e9 | 1.07e10 | 1.07e10 | 1.11x | 6.72e6 → 1.49e7 (2.2x) |
+| GZIP | 1.12e10 | 1.31e10 | 1.29e10 | 1.17x | 7.75e6 → 1.82e7 (2.3x) |
+
+- With SHA-NI the package stays at ~12 W (omp: ~24 W, its power limit), so on this laptop SHA-NI is +11..19 % faster and
+  2.2..2.4x more efficient on PPM/PNG/GZIP. The PDF is slower: its digits are at byte 16 of the tail chunk, so SHA-NI
+  takes the generic path (no precomputed rounds, see SD in [Group 2](group2.md)), as on the Core Ultra 7.
+- `omp_hybrid` (avx2 on the 2 P-cores) ≈ `omp_shani` here (PDF +9 %, the others within 2 %): with only 2 P-cores the
+  choice for them matters little; on the Core Ultra 7 (6 P-cores) it was +72 % over `omp`.
+- Caveat: `omp` and the SHA-NI runs are 2 days apart (same mode and power source).
+
+i9-10940X, the CPU of the GPU server (2026-11-30, Ubuntu 26.04, 14 cores / 28 threads, PPM unless noted, `i9-10940X-*`
+labels). The CPU energy column of these runs (~1.2 W at full load) is not a real package reading, so it is not used; the
+GPU column is the idle RTX 4090 (~9 W).
+- First AVX-512 measurement: avx512f 3.59e9 vs avx2 3.11e9 = 1.15x (16 lanes vs 8; not 2x, the core clocks down with
+  512-bit instructions); avx2 = 4.0x scalar (7.69e8). `omp` uses avx512f inside.
+- OpenMP scaling (`-t1`..`-t28`, 3 x 20 s): 1, 2, 4, 8, 14, 20, 28 threads = 1.00, 1.91, 3.70, 7.37, 12.5, 13.3, 14.4x one
+  thread (3.57e9): almost linear up to the 14 physical cores, hyper-threading adds 15 % more.
+- omp, 28 threads, 4 formats: PPM 5.13e10, PDF 6.06e10, PNG 3.80e10, GZIP 6.08e10 attempts/min; the RTX 4090 (`cuda`) is
+  ~49x the whole CPU on the PPM.
+
+MPI on the GPU server (2026-11-30, `mpirun -np 2 --bind-to none ./sha1_mpi -E cuda,omp -B 60 -r 3`, `rtx4090-mpi*`
+labels): rank 0 = `cuda`, rank 1 = `omp` (28 threads; one thread also feeds the GPU); the total is the sum of the ranks.
+Energy: only the GPU (NVML), CPU energy NA.
+
+| File | MPI total | cuda rank | omp rank | cuda alone (date) | Total vs cuda alone |
+|---|---|---|---|---|---|
+| PPM | 2.55e12 | 2.50e12 | 5.00e10 | 2.50e12 (11-23) | +1.8 % |
+| PDF | 2.48e12 | 2.42e12 | 6.03e10 | 2.48e12 (11-23, `rtx4090-pdf`) | -0.1 % |
+| PNG | 2.28e12 | 2.24e12 | 4.15e10 | 2.32e12 (11-25, `rtx4090-late-digits`) | -1.9 % |
+| GZIP | 2.52e12 | 2.46e12 | 6.02e10 | 2.53e12 (11-25, `rtx4090-late-digits`) | -0.3 % |
+| PPM, omp 26 threads | 2.53e12 | 2.48e12 | 4.99e10 | 2.50e12 | +1.1 % |
+
+- The CPU rank adds 1.6..2.5 % of the GPU's speed, but the cuda rank loses about as much (the CPU thread that launches the
+  kernels shares the cores with the omp rank), so only the PPM shows a gain; leaving 2 threads free (omp 26) did not help.
+- Caveat: "cuda alone" runs are from 5-7 days earlier (different temperature/clocks); a back-to-back cuda-alone run would
+  be the fair comparison. Conclusion: on this server the GPU is ~50x the CPU, so GPU + CPU with MPI is not worth it.

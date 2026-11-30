@@ -9,11 +9,11 @@ Moved from `PROGRESS.md` on 2026-11-25, text unchanged; the short status is in [
 | PDF front-end | mandatory | ✅ | Guilherme | `prepare_pdf()` in `aad_formats.h`; 32-bit hit, `pdfinfo` OK |
 | PPM front-end | mandatory | ✅ | Rafael | `prepare_ppm()` in `aad_formats.h` (LSB nonce, 1-chunk sizing); 32-bit hit read by the teacher's `aad_ppm.h` |
 | SIMD engine AVX / NEON | mandatory | ✅ AVX · ✅ NEON (run and tested on an Apple M5, 2026-11-22) | Guilherme | `aad_engine_simd.h`; avx 1.47x scalar on PPM (i7-12700H, 3 x 10 s, 2026-11-24); neon 1.77x scalar (Apple M5, 5 s runs) |
-| SIMD engine AVX2 / AVX-512 | optional | 🔄 AVX2 ✅ · AVX-512 needs a machine with it (i7-12700H has no `avx512f`) | Guilherme | same macro; avx2 2.51x scalar on PPM (3 x 10 s) |
+| SIMD engine AVX2 / AVX-512 | optional | ✅ AVX2 · ✅ AVX-512 (measured on the i9-10940X of the GPU server, 2026-11-30) | Guilherme | same macro; avx2 2.51x scalar on PPM (i7-12700H, 3 x 10 s); avx512f 1.15x avx2 (3.59e9 vs 3.11e9, i9-10940X, 3 x 60 s, [results](results.md)) |
 | OpenMP | recommended | ✅ engine, scaling curve with energy (2026-11-24) | Guilherme | `aad_engine_openmp.h`; 20 threads = 5.4x one thread, 14.6x scalar, 8.5x scalar attempts/J |
 | Server + clients | recommended | ✅ works with 2 clients, all 4 formats, macOS + Linux clients; across 2 real machines on 2026-11-30 (Apple M5 server, Core Ultra 7 255H client) | Rafael | `sha1_server.c`, `sha1_client.c`, `aad_net.h`; 2 clients = 96..99 % of their summed speed |
 | Other framework | optional | ✅ Metal on the Apple M5 GPU (`make METAL=1`, engine `metal`) | Rafael | `aad_search_metal_kernel.metal`, `aad_engine_metal.m`; 32-bit hits on all 4 formats; 8.5..9.2e10 attempts/min = ~14x `omp` (10 CPU cores) on the same chip |
-| Energy: CPU | recommended | ✅ | Rafael + Guilherme | RAPL: scalar on ThinkPad; all 5 CPU engines x 4 formats on the i7-12700H (2026-11-24) |
+| Energy: CPU | recommended | ✅ | Rafael + Guilherme + Dinis | RAPL: scalar on ThinkPad; all 5 CPU engines x 4 formats on the i7-12700H (2026-11-24); i7-1355U: 4 formats, power modes, scaling, SHA-NI (2026-11-28..30, [results](results.md)) |
 
 ### Group 1: SIMD engines (avx, avx2, avx512f, neon)
 
