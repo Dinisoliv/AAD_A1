@@ -11,7 +11,7 @@ Moved from `PROGRESS.md` on 2026-11-25, text unchanged; the short status is in [
 | SIMD engine AVX / NEON | mandatory | ✅ AVX · ✅ NEON (run and tested on an Apple M5, 2026-11-22) | Guilherme | `aad_engine_simd.h`; avx 1.47x scalar on PPM (i7-12700H, 3 x 10 s, 2026-11-24); neon 1.77x scalar (Apple M5, 5 s runs) |
 | SIMD engine AVX2 / AVX-512 | optional | 🔄 AVX2 ✅ · AVX-512 needs a machine with it (i7-12700H has no `avx512f`) | Guilherme | same macro; avx2 2.51x scalar on PPM (3 x 10 s) |
 | OpenMP | recommended | ✅ engine, scaling curve with energy (2026-11-24) | Guilherme | `aad_engine_openmp.h`; 20 threads = 5.4x one thread, 14.6x scalar, 8.5x scalar attempts/J |
-| Server + clients | recommended | 🔄 works with 2 clients, all 4 formats, macOS + Linux clients (container on the M5); test with a second real machine to do | Rafael | `sha1_server.c`, `sha1_client.c`, `aad_net.h`; 2 clients = 96..99 % of their summed speed |
+| Server + clients | recommended | ✅ works with 2 clients, all 4 formats, macOS + Linux clients; across 2 real machines on 2026-11-30 (Apple M5 server, Core Ultra 7 255H client) | Rafael | `sha1_server.c`, `sha1_client.c`, `aad_net.h`; 2 clients = 96..99 % of their summed speed |
 | Other framework | optional | ✅ Metal on the Apple M5 GPU (`make METAL=1`, engine `metal`) | Rafael | `aad_search_metal_kernel.metal`, `aad_engine_metal.m`; 32-bit hits on all 4 formats; 8.5..9.2e10 attempts/min = ~14x `omp` (10 CPU cores) on the same chip |
 | Energy: CPU | recommended | ✅ | Rafael + Guilherme | RAPL: scalar on ThinkPad; all 5 CPU engines x 4 formats on the i7-12700H (2026-11-24) |
 
@@ -355,7 +355,38 @@ not extra hardware.
   neon core alone: the container's VM and the Mac client share the same chip). The Linux client also found 10817045105
   ("HIT reported", range stopped early); the Mac client's report reached the server first. Coverage rebuilt from both client
   logs (72 ranges): the only gap is the unsearched rest of that stopped range (2.1e6 counters), as designed.
-- Still to do: a second real machine (Guilherme's PC, or Dinis's RTX 4090 with a `cuda` client).
+- Still to do: a second real machine (Guilherme's PC, or Dinis's RTX 4090 with a `cuda` client). Done 2026-11-30, below.
+
+**Across 2 real machines (2026-11-30):** server on the Apple M5 (macOS); client on André's laptop (Intel Core Ultra 7 255H,
+16 cores, Linux, `-e omp_hybrid`) over the local network; in one run also a client on the Mac (`-e omp`). Current `main`:
+`make test` → `ALL 219 CHECKS PASSED` on the M5 before the run. Server: `./sha1_server -o net_hits/... -c results.csv
+-m net-2machines FILE` (PDF with `-s 5000000000`, so it does not find the teacher's counter; `-o` so the official
+`examples/*_final.*` files are not overwritten). Rows in `results.csv` with label `net-2machines` (the laptop client's rows
+have label `-`: started without `-m`).
+
+| file | clients | time to the hit | laptop client, attempts/min | hit file (SHA1 ends in 00000000) |
+|---|---|---|---|---|
+| PPM | laptop | 2.0 s | 4.16e10 | `net_hits/frame.ppm` |
+| PDF | laptop | 4.1 s | 3.59e10 | `net_hits/deti.pdf` |
+| PNG | laptop | 17.6 s | 3.70e10 | `net_hits/frame.png` |
+| GZIP | laptop | 15.9 s | 4.48e10 | `net_hits/frame.ppm.gz` |
+| PPM, from counter 3000000000 | laptop + Mac | 2.7 s of searching | 4.16e10 | `net_hits/both.ppm` |
+
+- Every hit was checked by the server (full SHA1) and again here with `shasum`; the files are still valid: `gzip -t` OK,
+  the PNG and PPM decode (ffmpeg), the PDF differs from the template only in the 12 comment digits, `both.ppm` from the
+  original frame in 18 bytes (lowest bits).
+- The laptop searched at its local speed (`omp_hybrid` 4.32e10 on the PPM in `sha1_search -B`), so the protocol costs nothing
+  measurable at these range sizes (~10 s).
+- Laptop + Mac in one search: both connected and got ranges, but the Mac client only finished its first range (the one that
+  measures its speed: 1.7e7 counters in 0.13 s, 7.7e9 attempts/min) before the laptop's hit; the laptop is ~5x faster, and a
+  32-bit hit at ~5e10 attempts/min takes ~5 s on average.
+- A client dropping out was not run across the 2 machines; the redo list (SVE) was checked the same day on the M5 alone:
+  2 `neon` clients, one killed (SIGTERM) after 12 s → server: "client 1 (leaves) disconnected: counters 3320803306 + 56453603
+  will be searched again"; the other client got that range in 2 pieces (53863857 + 2589746 = 56453603), then new counters
+  from 3377256909 = 3320803306 + 56453603 (no gap). Note: a background job in a non-interactive shell ignores SIGINT, so
+  Ctrl-C has to be simulated with SIGTERM in scripts; a real Ctrl-C in a terminal works.
+- With `metal` on the Mac a hit comes in 1-7 s (all 4 formats, rehearsal), before a second machine does more than its first
+  measuring range; for a run where both machines matter, use CPU engines or a harder search.
 
 **M5 speed note:** the same programs ran 2.2–2.6x faster during these tests (scalar 1.13e9, neon 1.93e9 attempts/min,
 `-B 3 -r 3`, on battery, Low Power Mode off) than in the 2026-11-22 runs and the PPM run of this morning (power state not

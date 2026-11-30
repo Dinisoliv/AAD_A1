@@ -17,7 +17,7 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 | Part | Done | In progress | Todo | Who |
 |---|---|---|---|---|
 | Common part | ✅ 6 of 6 tasks | 0 | 0 | Rafael |
-| Group 1: CPU SIMD line | 6 of 8 (PDF, PPM, AVX/NEON, OpenMP, CPU energy, other framework: Metal) | 2 (AVX-512 untested; server + clients: across machines to do) | 0 | Rafael + Guilherme |
+| Group 1: CPU SIMD line | 7 of 8 (PDF, PPM, AVX/NEON, OpenMP, CPU energy, other framework: Metal, server + clients) | 1 (AVX-512 untested) | 0 | Rafael + Guilherme |
 | Group 2: GPU line | 8 of 8 (PNG front-end, GZIP extra file type, CUDA engine, CUDA tuning, GPU energy, WebAssembly ± SIMD, SHA hardware instructions, MPI) | 1 (MPI on 2 machines) | 0 | Dinis + André |
 | Unassigned | 1 of 2 (phones, through the WebAssembly page) | 0 | 1 | Dinis |
 | Planning | work plan + ideas list | | | Dinis |
@@ -48,6 +48,7 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 | 2026-11-26 | André | ARM SHA1 engines (`armsha*`, `omp_armsha`) from the same engine code; tested with an ARM cross-compiler + qemu |
 | 2026-11-26 | Rafael | ARM SHA1 measured on the M5 (`-mcpu=native` on Apple ARM): `omp_armsha` uses `armsha_x8`, 2.1-2.4x `omp` |
 | 2026-11-27 | Rafael | "Awesome" item: `movie/movie.mkv`, 96 PPM frames (cat from the assignment PDF, with audio), every frame's SHA1 ends in 00000000 (Metal, 8 min) |
+| 2026-11-30 | Rafael | Server + clients across 2 real machines: M5 server, André's laptop client (`omp_hybrid`), 32-bit hits on all 4 formats (`net_hits/`) |
 | 2026-11-28 | André | MPI search program `sha1_mpi` (interleaved slots, hits checked and saved by rank 0, STOP without waiting, benchmark + test mode, `-E` engine per rank) |
 
 ## Status
@@ -72,7 +73,7 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 | SIMD engine AVX / NEON | mandatory | ✅ AVX (i7-12700H) · NEON (Apple M5) | Guilherme |
 | SIMD engine AVX2 / AVX-512 | optional | 🔄 AVX2 ✅ · AVX-512 untested (no machine with it) | Guilherme |
 | OpenMP | recommended | ✅ scaling curves: i7-12700H (with energy), Apple M5 | Guilherme, Rafael |
-| Server + clients | recommended | 🔄 works (4 formats, macOS + Linux clients); a second real machine to do | Rafael |
+| Server + clients | recommended | ✅ 4 formats, macOS + Linux; across 2 real machines (M5 server, Core Ultra 7 laptop client) | Rafael |
 | Other framework | optional | ✅ Metal on the Apple M5 GPU (`make METAL=1`) | Rafael |
 | Energy: CPU | recommended | ✅ RAPL (ThinkPad, i7-12700H) | Rafael, Guilherme |
 
