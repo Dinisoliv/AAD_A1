@@ -751,3 +751,15 @@ date,label,machine,engine,file,tail_chunks,zero_bits,seconds,attempts,attempts_p
 2026-11-30 15:34,mac-omp,"Apple M5 (10 cores)",omp,examples/example_frame_001.ppm,1,32,0.130,16777216,7729654918,0,NA,NA,NA,NA,NA
 2026-11-30 15:34,-,"Intel(R) Core(TM) Ultra 7 255H (16 cores) + NVIDIA GeForce RTX 5060 Laptop GPU",omp_hybrid,examples/example_frame_001.ppm,1,32,2.736,1895825408,41579145816,1,NA,NA,NA,NA,NA
 2026-11-30 15:34,net-2machines,"2 clients",net,examples/example_frame_001.ppm,1,32,11.629,1912602624,9868191040,1,NA,NA,NA,NA,NA
+2026-11-30 14:20,i7-1355U-1P-clang_O2,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",avx2,examples/example_frame_001.ppm,1,32,60.014,2466250752,2465683271,2,718.001,3434885,NA,NA,NA
+2026-11-30 14:20,i7-1355U-1P-clang_O2,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",avx2,examples/example_frame_001.ppm,1,32,60.069,2470445056,2467624867,1,702.233,3517983,NA,NA,NA
+2026-11-30 14:20,i7-1355U-1P-clang_O2,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",avx2,examples/example_frame_001.ppm,1,32,60.026,2457862144,2456817709,1,699.668,3512896,NA,NA,NA
+2026-11-30 14:23,i7-1355U-1P-clang_O3,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",avx2,examples/example_frame_001.ppm,1,32,60.014,2545942528,2545331236,2,744.107,3421475,NA,NA,NA
+2026-11-30 14:23,i7-1355U-1P-clang_O3,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",avx2,examples/example_frame_001.ppm,1,32,60.071,2545942528,2542939841,1,772.834,3294293,NA,NA,NA
+2026-11-30 14:23,i7-1355U-1P-clang_O3,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",avx2,examples/example_frame_001.ppm,1,32,60.002,2550136832,2550035639,2,707.367,3605113,NA,NA,NA
+2026-11-30 14:26,i7-1355U-1P-gcc_O2,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",avx2,examples/example_frame_001.ppm,1,32,60.093,2134900736,2131580081,2,709.022,3011048,NA,NA,NA
+2026-11-30 14:26,i7-1355U-1P-gcc_O2,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",avx2,examples/example_frame_001.ppm,1,32,60.094,2134900736,2131545124,1,739.192,2888154,NA,NA,NA
+2026-11-30 14:26,i7-1355U-1P-gcc_O2,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",avx2,examples/example_frame_001.ppm,1,32,60.011,2134900736,2134509526,1,695.417,3069957,NA,NA,NA
+2026-11-30 14:29,i7-1355U-1P-gcc_O3,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",avx2,examples/example_frame_001.ppm,1,32,60.008,2369781760,2369471980,2,712.606,3325513,NA,NA,NA
+2026-11-30 14:29,i7-1355U-1P-gcc_O3,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",avx2,examples/example_frame_001.ppm,1,32,60.080,2373976064,2370834207,1,718.041,3306186,NA,NA,NA
+2026-11-30 14:29,i7-1355U-1P-gcc_O3,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",avx2,examples/example_frame_001.ppm,1,32,60.051,2373976064,2371951281,1,702.937,3377227,NA,NA,NA
