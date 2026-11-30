@@ -826,3 +826,27 @@ date,label,machine,engine,file,tail_chunks,zero_bits,seconds,attempts,attempts_p
 2026-11-30 15:50,rtx4090-mpi-omp26-rank0,"id5705: Intel(R) Core(TM) i9-10940X CPU @ 3.30GHz (28 cores) + NVIDIA GeForce RTX 4090",cuda,examples/example_frame_001.ppm,1,32,60.002,2476048646144,2475982015900,588,NA,NA,NA,NA,NA
 2026-11-30 15:50,rtx4090-mpi-omp26-rank1,"id5705: Intel(R) Core(TM) i9-10940X CPU @ 3.30GHz (28 cores) + NVIDIA GeForce RTX 4090",omp,examples/example_frame_001.ppm,1,32,60.037,49928994816,49898281662,14,NA,NA,NA,NA,NA
 2026-11-30 15:50,rtx4090-mpi-omp26,"2 ranks on 1 machine (rank 0: id5705)",mpi,examples/example_frame_001.ppm,1,32,60.037,2525977640960,2525880297562,602,NA,NA,23880.617,105775225,NA
+2026-11-30 16:42,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_shani,examples/example_frame_001.ppm,1,32,60.280,12079595520,12023408970,8,744.537,16224300,NA,NA,NA
+2026-11-30 16:42,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_shani,examples/example_frame_001.ppm,1,32,60.274,12348030976,12291824775,4,730.120,16912333,NA,NA,NA
+2026-11-30 16:42,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_shani,examples/example_frame_001.ppm,1,32,60.140,12616466432,12587072356,4,719.732,17529401,NA,NA,NA
+2026-11-30 16:46,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_hybrid,examples/example_frame_001.ppm,1,32,60.846,12884901888,12705783988,8,770.072,16732073,NA,NA,NA
+2026-11-30 16:46,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_hybrid,examples/example_frame_001.ppm,1,32,60.653,12079595520,11949521538,4,726.001,16638541,NA,NA,NA
+2026-11-30 16:46,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_hybrid,examples/example_frame_001.ppm,1,32,60.814,12348030976,12182657775,4,729.578,16924884,NA,NA,NA
+2026-11-30 16:49,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_shani,examples/deti_4_2_37_original.pdf,1,32,60.753,8321499136,8218379748,2,670.830,12404777,NA,NA,NA
+2026-11-30 16:49,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_shani,examples/deti_4_2_37_original.pdf,1,32,61.087,8321499136,8173409975,1,673.664,12352602,NA,NA,NA
+2026-11-30 16:49,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_shani,examples/deti_4_2_37_original.pdf,1,32,61.778,8589934592,8342755102,0,671.685,12788629,NA,NA,NA
+2026-11-30 16:52,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_hybrid,examples/deti_4_2_37_original.pdf,1,32,61.335,9126805504,8928185753,3,732.944,12452250,NA,NA,NA
+2026-11-30 16:52,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_hybrid,examples/deti_4_2_37_original.pdf,1,32,60.381,8858370048,8802521261,0,727.111,12182968,NA,NA,NA
+2026-11-30 16:52,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_hybrid,examples/deti_4_2_37_original.pdf,1,32,60.918,9126805504,8989338538,0,721.576,12648436,NA,NA,NA
+2026-11-30 16:55,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_shani,examples/example_frame_001_original.png,1,32,61.465,10737418240,10481563120,2,782.975,13713614,NA,NA,NA
+2026-11-30 16:55,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_shani,examples/example_frame_001_original.png,1,32,60.280,10737418240,10687552825,1,721.507,14881923,NA,NA,NA
+2026-11-30 16:55,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_shani,examples/example_frame_001_original.png,1,32,61.021,11005853696,10821704855,0,732.773,15019467,NA,NA,NA
+2026-11-30 16:59,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_hybrid,examples/example_frame_001_original.png,1,32,60.314,11005853696,10948537181,2,770.646,14281330,NA,NA,NA
+2026-11-30 16:59,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_hybrid,examples/example_frame_001_original.png,1,32,60.488,10737418240,10650730338,1,725.525,14799510,NA,NA,NA
+2026-11-30 16:59,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_hybrid,examples/example_frame_001_original.png,1,32,61.257,10737418240,10517074710,0,735.497,14598860,NA,NA,NA
+2026-11-30 17:02,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_shani,examples/example_frame_001.ppm.gz,1,32,60.508,13153337344,13042811154,1,726.853,18096295,NA,NA,NA
+2026-11-30 17:02,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_shani,examples/example_frame_001.ppm.gz,1,32,61.185,13421772800,13161823900,1,733.448,18299553,NA,NA,NA
+2026-11-30 17:02,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_shani,examples/example_frame_001.ppm.gz,1,32,60.089,13153337344,13133905777,0,721.766,18223816,NA,NA,NA
+2026-11-30 17:05,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_hybrid,examples/example_frame_001.ppm.gz,1,32,61.042,13421772800,13192604076,1,774.701,17325099,NA,NA,NA
+2026-11-30 17:05,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_hybrid,examples/example_frame_001.ppm.gz,1,32,60.657,12884901888,12745339250,1,723.628,17805968,NA,NA,NA
+2026-11-30 17:05,i7-1355U-ac-balanced-all,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",omp_hybrid,examples/example_frame_001.ppm.gz,1,32,60.041,12884901888,12876065434,0,720.593,17880976,NA,NA,NA
