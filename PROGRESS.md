@@ -143,6 +143,8 @@ make test             # correctness tests: every engine compared with scalar
 make CUDA=1 ...       # + cuda engine (NVIDIA GPU);  make METAL=1 ... (macOS): + metal engine  (make clean after switching)
 ./sha1_search -e omp examples/example_frame_001.ppm      # a real 32-bit search (unknown -e name: lists the engines)
 make bench LABEL=x ENGINE=avx2                            # 3 x 60 s benchmark -> results.csv
+./bench_all.sh -n LABEL && ./bench_all.sh LABEL            # every engine of this machine x 4 formats (3 x 60 s) -> results.csv; resumable
+make sha1_mpi && mpirun -np 2 --bind-to none ./sha1_mpi -E cuda,omp_hybrid FILE   # MPI, one engine per rank
 ./sha1_server FILE   +   ./sha1_client -e ENGINE HOST    # server + clients
 source ~/emsdk/emsdk_env.sh && make wasm && make wasm_serve   # WebAssembly page: http://localhost:8000/wasm/
 make wasm_test        # search_tests as WebAssembly, in node

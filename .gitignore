@@ -20,3 +20,5 @@ sha1_client
 # benchmark outputs (remove this line if you want to version results)
 results/*.tmp
 wasm/build/
+bench_*.log
+bench_all.lock
