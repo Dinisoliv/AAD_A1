@@ -63,7 +63,7 @@ for every file type we have (PPM, PDF, PNG, GZIP) and GPU energy in the benchmar
 - CU6: tuning decided by measurements on the GPU (`cuda_tune`, `make cuda_blocks`, `make cuda_variants`, ncu), not by guesses:
   E (copy back only existing hits) and J (`__launch_bounds__` with 7–8 blocks/SM) gave nothing and were removed.
 
-**Results (RTX 4090, 450 W limit, 3 x 60 s median, `results.csv`, `final_bench.txt`, `final_quick.txt`):**
+**Results (RTX 4090, 450 W limit, 3 x 60 s median, `results.csv`; raw output in [`cuda_results/`](../cuda_results/): `final_bench.txt`, `final_quick.txt`):**
 
 | File | Kernel | Attempts/min | GPU W | Attempts/J (GPU) | fast vs generic | Rounds/attempt |
 |---|---|---|---|---|---|---|
@@ -89,10 +89,10 @@ Speed of each step on the PPM (same day, back to back; `versions_*.csv`, `result
 
 Total +40 %. Block size (64..1024) and register limits: within noise (1024 slower, spills); 128 kept.
 
-Power limit (`nvidia-smi -pl`, `power.csv`, v4 kernel): 450 W 100 % speed / 100 % attempts/J, 350 W 95 % / 115 %,
+Power limit (`nvidia-smi -pl`, `cuda_results/power.csv`, v4 kernel): 450 W 100 % speed / 100 % attempts/J, 350 W 95 % / 115 %,
 300 W 91 % / 128 %, 250 W 85 % / 143 %, 200 W 69 % / 147 %.
 
-**Evidence (final kernels; `ncu_final_*.txt`, `sass_counts_final.txt`, `resources_final.txt`, `dmon*.log`):**
+**Evidence (final kernels, in [`cuda_results/`](../cuda_results/): `ncu_final_*.txt`, `sass_counts_final.txt`, `resources_final.txt`, `dmon*.log`):**
 - ncu: compute (SM) throughput 96 %, the integer ALU is the busiest pipeline (96 %), memory 0 % (PPM) / 1.5 % (PNG): the
   kernels are limited by integer instructions, so only fewer instructions can make them faster (occupancy is not the limit).
 - Instructions per attempt (thread instructions / 2^30): 557 (PPM) — about the SHA1 minimum: 68 rounds x 5 + 60 schedule
