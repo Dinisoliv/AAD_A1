@@ -198,6 +198,27 @@ Benchmarks (`sha1_search -B`, median of the runs):
 | 2026-11-30 | i7-1355U-ac-balanced-all | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, all 12 threads | omp_hybrid | `example_frame_001_original.png` (1) | 3 x 60 s | 1.07e+10 | 1.78e+08 | CPU 12.0 W, 1.46e+07 attempts/J |
 | 2026-11-30 | i7-1355U-ac-balanced-all | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, all 12 threads | omp_shani | `example_frame_001.ppm.gz` (1) | 3 x 61 s | 1.31e+10 | 2.19e+08 | CPU 12.0 W, 1.82e+07 attempts/J |
 | 2026-11-30 | i7-1355U-ac-balanced-all | Intel Core i7-1355U (2P+8E, 12 threads), AC, Balanced, all 12 threads | omp_hybrid | `example_frame_001.ppm.gz` (1) | 3 x 61 s | 1.29e+10 | 2.15e+08 | CPU 12.0 W, 1.78e+07 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-1P | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, 1 P-core (taskset) | avx2 | `example_frame_001.ppm` (1) | 3 x 60 s | 2.80e+09 | 4.67e+07 | CPU 23.0 W, 2.00e+06 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-1P | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, 1 P-core (taskset) | shani | `example_frame_001.ppm` (1) | 3 x 60 s | 1.84e+09 | 3.07e+07 | CPU 20.3 W, 1.51e+06 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-1P | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, 1 P-core (taskset) | shani_x2 | `example_frame_001.ppm` (1) | 3 x 60 s | 2.38e+09 | 3.97e+07 | CPU 22.6 W, 1.76e+06 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-1P | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, 1 P-core (taskset) | shani_x4 | `example_frame_001.ppm` (1) | 3 x 60 s | 2.19e+09 | 3.65e+07 | CPU 21.3 W, 1.71e+06 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-1E | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, 1 E-core (taskset) | avx2 | `example_frame_001.ppm` (1) | 3 x 60 s | 1.27e+09 | 2.12e+07 | CPU 9.3 W, 2.27e+06 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-1E | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, 1 E-core (taskset) | shani_x2 | `example_frame_001.ppm` (1) | 3 x 60 s | 3.78e+09 | 6.31e+07 | CPU 10.0 W, 6.30e+06 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-all | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, all 20 threads | omp | `example_frame_001.ppm` (1) | 3 x 61 s | 1.63e+10 | 2.71e+08 | CPU 38.0 W, 7.14e+06 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-all | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, all 20 threads | omp_shani | `example_frame_001.ppm` (1) | 3 x 60 s | 3.00e+10 | 4.99e+08 | CPU 38.0 W, 1.31e+07 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-all | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, all 20 threads | omp_hybrid | `example_frame_001.ppm` (1) | 3 x 60 s | 2.89e+10 | 4.82e+08 | CPU 38.0 W, 1.27e+07 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-all | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, all 20 threads | omp | `deti_4_2_37_original.pdf` (1) | 3 x 61 s | 1.75e+10 | 2.91e+08 | CPU 38.0 W, 7.65e+06 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-all | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, all 20 threads | omp_shani | `deti_4_2_37_original.pdf` (1) | 3 x 60 s | 2.52e+10 | 4.19e+08 | CPU 38.0 W, 1.10e+07 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-all | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, all 20 threads | omp_hybrid | `deti_4_2_37_original.pdf` (1) | 3 x 60 s | 2.67e+10 | 4.45e+08 | CPU 38.0 W, 1.17e+07 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-all | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, all 20 threads | omp | `example_frame_001_original.png` (1) | 3 x 61 s | 1.49e+10 | 2.48e+08 | CPU 38.0 W, 6.53e+06 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-all | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, all 20 threads | omp_shani | `example_frame_001_original.png` (1) | 3 x 61 s | 2.28e+10 | 3.81e+08 | CPU 38.0 W, 1.00e+07 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-all | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, all 20 threads | omp_hybrid | `example_frame_001_original.png` (1) | 3 x 61 s | 2.26e+10 | 3.77e+08 | CPU 38.0 W, 9.91e+06 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-all | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, all 20 threads | omp | `example_frame_001.ppm.gz` (1) | 3 x 61 s | 1.75e+10 | 2.92e+08 | CPU 38.0 W, 7.69e+06 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-all | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, all 20 threads | omp_shani | `example_frame_001.ppm.gz` (1) | 3 x 60 s | 3.31e+10 | 5.51e+08 | CPU 38.0 W, 1.45e+07 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-all | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, all 20 threads | omp_hybrid | `example_frame_001.ppm.gz` (1) | 3 x 60 s | 3.23e+10 | 5.38e+08 | CPU 38.0 W, 1.41e+07 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-1P-gcc_O2 | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, 1 P-core, gcc -O2 | avx2 | `example_frame_001.ppm` (1) | 3 x 60 s | 2.39e+09 | 3.98e+07 | CPU 22.2 W, 1.79e+06 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-1P-clang_O2 | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, 1 P-core, clang -O2 | avx2 | `example_frame_001.ppm` (1) | 3 x 60 s | 2.84e+09 | 4.73e+07 | CPU 22.9 W, 2.07e+06 attempts/J |
+| 2026-11-30 | i7-12700H-ac-perf-1P-clang_O3 | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, 1 P-core, clang -O3 | avx2 | `example_frame_001.ppm` (1) | 3 x 60 s | 2.93e+09 | 4.88e+07 | CPU 23.3 W, 2.10e+06 attempts/J |
 
 cloud-vm: 5 s test runs. thinkpad: report-quality runs (`-B 60 -r 3`, raw data in `results.csv`); runs within 0.4 % of each other;
 ≈ 6.4 min and ≈ 15 kJ per 32-bit hit; power is the whole CPU package (other cores, integrated GPU), not only this program;
@@ -285,3 +306,39 @@ Energy: only the GPU (NVML), CPU energy NA.
   kernels shares the cores with the omp rank), so only the PPM shows a gain; leaving 2 threads free (omp 26) did not help.
 - Caveat: "cuda alone" runs are from 5-7 days earlier (different temperature/clocks); a back-to-back cuda-alone run would
   be the fair comparison. Conclusion: on this server the GPU is ~50x the CPU, so GPU + CPU with MPI is not worth it.
+
+i7-12700H (2026-11-30, `bench_all.sh`, AC, Performance mode, 3 x 60 s, `i7-12700H-ac-perf-*` labels; 6 P-cores with
+hyper-threading + 8 E-cores = 20 threads; RAPL energy = whole CPU package). Single-core runs pinned with `taskset`.
+- 1 P-core (PPM): avx2 2.80e9; shani 1.84e9 (0.66x), shani_x2 2.38e9 (0.85x), shani_x4 2.19e9 (0.78x). SHA-NI is
+  slower than AVX2 on a P-core, as on the Core Ultra 7 and the i7-1355U, and here it does not save power (20-23 W for
+  all of them, the package runs at the Performance-mode clock), so avx2 also has the best attempts/J (2.00e6).
+- 1 E-core (PPM): shani_x2 3.78e9 vs avx2 1.27e9 = 2.98x, at ~10 W: 6.30e6 attempts/J (2.8x avx2 on the same core,
+  3.2x avx2 on a P-core). One E-core with SHA-NI is 1.35x faster than one P-core with AVX2.
+- All 20 threads, 4 formats:
+
+| File | omp (AVX2) | omp_shani | omp_hybrid | omp_shani vs omp | attempts/J omp → omp_shani |
+|---|---|---|---|---|---|
+| PPM | 1.63e10 | 3.00e10 | 2.89e10 | 1.84x | 7.14e6 → 1.31e7 |
+| PDF | 1.75e10 | 2.52e10 | 2.67e10 | 1.44x | 7.65e6 → 1.10e7 |
+| PNG | 1.49e10 | 2.28e10 | 2.26e10 | 1.53x | 6.53e6 → 1.00e7 |
+| GZIP | 1.75e10 | 3.31e10 | 3.23e10 | 1.89x | 7.69e6 → 1.45e7 |
+
+- All three run at the package power limit (38 W), so attempts/J follows speed. With 8 E-cores (vs 2P+8E on the
+  i7-1355U, where SHA-NI was only +11..19 %) SHA-NI gives 1.4-1.9x here; the PDF gains least (generic SHA-NI path, digits
+  at byte 16). `omp_hybrid` (avx2 on the P-cores) ≈ `omp_shani`: PDF +6 %, the others -1..-4 %.
+- PPM omp_shani: ≈ 8.6 s and ≈ 330 J per 32-bit hit (omp: ≈ 16 s, ≈ 600 J).
+
+i7-12700H, compilers (`-1P-*` labels, avx2 on 1 P-core, PPM; the gcc -O3 row is `i7-12700H-ac-perf-1P` avx2, the
+makefile default):
+
+| Build | Attempts/min | vs gcc -O3 |
+|---|---|---|
+| gcc -O2 | 2.39e9 | 0.85x |
+| gcc -O3 | 2.80e9 | 1.00x |
+| clang -O2 | 2.84e9 | 1.01x |
+| clang -O3 | 2.93e9 | 1.05x |
+
+- Same ordering as on the i7-1355U (clang -O3 fastest, -O3 matters much more for gcc: +17 % here, +11 % there).
+- Caveat: the CSV does not store which CPU `taskset` used; `bench_all.sh` picks one CPU per distinct `lscpu` MAXMHZ, and
+  on this CPU the P-cores report two values (4700 and 4600 MHz), so check that the `-1E` runs really ran on an E-core
+  (the numbers, ~10 W and SHA-NI 3x AVX2, look like an E-core).
