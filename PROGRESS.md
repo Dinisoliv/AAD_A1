@@ -17,7 +17,7 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 | Part | Done | In progress | Todo | Who |
 |---|---|---|---|---|
 | Common part | ✅ 6 of 6 tasks | 0 | 0 | Rafael |
-| Group 1: CPU SIMD line | 6 of 8 (PDF, PPM, AVX/NEON, OpenMP, CPU energy, other framework: Metal) | 2 (AVX-512 untested; server + clients: across machines to do) | 0 | Rafael + Guilherme |
+| Group 1: CPU SIMD line | 8 of 8 (PDF, PPM, AVX/NEON, AVX2/AVX-512, OpenMP, CPU energy, other framework: Metal, server + clients) | 0 | 0 | Rafael + Guilherme |
 | Group 2: GPU line | 8 of 8 (PNG front-end, GZIP extra file type, CUDA engine, CUDA tuning, GPU energy, WebAssembly ± SIMD, SHA hardware instructions, MPI) | 1 (MPI on 2 machines) | 0 | Dinis + André |
 | Unassigned | 1 of 2 (phones, through the WebAssembly page) | 0 | 1 | Dinis |
 | Planning | work plan + ideas list | | | Dinis |
@@ -48,7 +48,9 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 | 2026-11-26 | André | ARM SHA1 engines (`armsha*`, `omp_armsha`) from the same engine code; tested with an ARM cross-compiler + qemu |
 | 2026-11-26 | Rafael | ARM SHA1 measured on the M5 (`-mcpu=native` on Apple ARM): `omp_armsha` uses `armsha_x8`, 2.1-2.4x `omp` |
 | 2026-11-27 | Rafael | "Awesome" item: `movie/movie.mkv`, 96 PPM frames (cat from the assignment PDF, with audio), every frame's SHA1 ends in 00000000 (Metal, 8 min) |
+| 2026-11-30 | Rafael | Server + clients across 2 real machines: M5 server, André's laptop client (`omp_hybrid`), 32-bit hits on all 4 formats (`net_hits/`) |
 | 2026-11-28 | André | MPI search program `sha1_mpi` (interleaved slots, hits checked and saved by rank 0, STOP without waiting, benchmark + test mode, `-E` engine per rank) |
+| 2026-11-28..30 | Dinis | i7-1355U with energy: 4 formats, power modes, scaling, compilers (gcc/clang, -O2/-O3), SHA-NI per core and on all cores; GPU server: CPU (first AVX-512 numbers, scaling to 28 threads) and MPI cuda + omp on 4 formats |
 
 ## Status
 
@@ -70,11 +72,11 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 | PDF front-end | mandatory | ✅ | Guilherme |
 | PPM front-end | mandatory | ✅ | Rafael |
 | SIMD engine AVX / NEON | mandatory | ✅ AVX (i7-12700H) · NEON (Apple M5) | Guilherme |
-| SIMD engine AVX2 / AVX-512 | optional | 🔄 AVX2 ✅ · AVX-512 untested (no machine with it) | Guilherme |
+| SIMD engine AVX2 / AVX-512 | optional | ✅ AVX2 · AVX-512 (i9-10940X: avx512f 1.15x avx2) | Guilherme |
 | OpenMP | recommended | ✅ scaling curves: i7-12700H (with energy), Apple M5 | Guilherme, Rafael |
-| Server + clients | recommended | 🔄 works (4 formats, macOS + Linux clients); a second real machine to do | Rafael |
+| Server + clients | recommended | ✅ 4 formats, macOS + Linux; across 2 real machines (M5 server, Core Ultra 7 laptop client) | Rafael |
 | Other framework | optional | ✅ Metal on the Apple M5 GPU (`make METAL=1`) | Rafael |
-| Energy: CPU | recommended | ✅ RAPL (ThinkPad, i7-12700H) | Rafael, Guilherme |
+| Energy: CPU | recommended | ✅ RAPL (ThinkPad, i7-12700H, i7-1355U) | Rafael, Guilherme, Dinis |
 
 **Group 2: GPU line** ([details](docs/group2.md))
 
@@ -84,7 +86,7 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 | Extra file type front-end | mandatory | ✅ GZIP | André |
 | CUDA engine | mandatory | ✅ all 4 formats (fast kernels) | Dinis |
 | CUDA tuning | recommended | ✅ `cuda_tune`, v1 → final +40 % (PPM) | Dinis |
-| MPI | recommended | ✅ `sha1_mpi` (branch `mpi`): any engine per rank (`-E cuda,omp`), GPU + CPU in one search; 2 machines ⏳ | André |
+| MPI | recommended | ✅ `sha1_mpi` (branch `mpi`): any engine per rank (`-E cuda,omp`), GPU + CPU in one search (RTX 4090 server: +1.8 % on PPM, ≈ 0 on the others); 2 machines ⏳ | André |
 | WebAssembly ± SIMD | recommended / optional | ✅ browser page, `scalar` + `wasm_simd` + `wasm_simd8`, laptop (Chrome, Firefox) + 3 phones | Dinis |
 | SHA hardware instructions | optional | ✅ x86 SHA-NI (`shani*`, `omp_shani`, `omp_hybrid`) + ARM SHA1 (`armsha*`, `omp_armsha` = all cores x `armsha_x8`; M5: 2.1-2.4x `omp`) | André |
 | Energy: GPU | recommended | ✅ NVML; power-limit sweep | Dinis |
@@ -105,7 +107,10 @@ PPM (1 tail chunk), median attempts/min; all runs, the other formats and the ene
 | omp_hybrid (16 cores: avx2 on P-cores, SHA-NI on E-cores) | Core Ultra 7 255H | 4.32e10 | 6.0 | NA |
 | cuda | RTX 4090 | 2.50e12 | 0.10 | 1.02e8 (GPU) |
 | wasm_simd8 (12 workers, Chrome) | i7-1355U, browser | 7.93e9 | 33 | NA |
-| omp (12 threads x avx2), native | i7-1355U | 1.16e10 | 22 | NA |
+| omp (12 threads x avx2), native | i7-1355U | 1.03e10 | 25 | 7.15e6 (CPU) |
+| omp_shani (12 threads x SHA-NI) | i7-1355U | 1.23e10 | 21 | 1.69e7 (CPU) |
+| omp (28 threads x avx512f) | i9-10940X (GPU server CPU) | 5.13e10 | 5.0 | NA |
+| MPI: cuda + omp | RTX 4090 server | 2.55e12 | 0.10 | 1.01e8 (GPU only) |
 | wasm_simd (8 workers, Chrome) | Galaxy S24 phone, browser | 3.82e9 | 67 | NA |
 
 ## Unassigned
@@ -133,7 +138,8 @@ i7-12700H, 20 threads, power mode not recorded):
 
 ## Ideas (from `WORK_PLAN.md`, not committed)
 
-Self-referential files, harder searches (36+ bits, vanity endings), live dashboard, media (WAV; the movie is done: [`movie/`](movie/README.md)), compiler comparison.
+Self-referential files, harder searches (36+ bits, vanity endings), live dashboard, media (WAV; the movie is done: [`movie/`](movie/README.md)).
+Done from this list: compiler comparison (gcc vs clang, -O2 vs -O3: clang -O3 +8 % over gcc -O3, [results](docs/results.md)).
 
 ## How to build
 

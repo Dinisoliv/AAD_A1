@@ -22,3 +22,5 @@ results/*.tmp
 wasm/build/
 bench_*.log
 bench_all.lock
+
+.claude/
