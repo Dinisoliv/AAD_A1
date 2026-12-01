@@ -58,6 +58,22 @@ Benchmarks (`sha1_search -B`, median of the runs):
 | 2026-11-24 | rtx5060-after | Intel Core Ultra 7 255H + NVIDIA GeForce RTX 5060 Laptop GPU | cuda | `example_frame_001_original.png` (1), digits at byte 27 | 2 x (3 x 10 s) | 4.67e11 | 7.78e9 | NA (+4.3 %) |
 | 2026-11-24 | rtx5060-before | Intel Core Ultra 7 255H + NVIDIA GeForce RTX 5060 Laptop GPU | cuda | `example_frame_001.ppm.gz` (1), digits at byte 0 | 2 x (3 x 10 s) | 4.71e11 | 7.86e9 | NA |
 | 2026-11-24 | rtx5060-after | Intel Core Ultra 7 255H + NVIDIA GeForce RTX 5060 Laptop GPU | cuda | `example_frame_001.ppm.gz` (1), digits at byte 32 | 2 x (3 x 10 s) | 4.99e11 | 8.31e9 | NA (+5.8 %) |
+| 2026-12-01 | ultra7-perf-ac-gpu | Intel Core Ultra 7 255H + RTX 5060 Laptop GPU, AC, Performance | cuda | `example_frame_001.ppm` (1) | 3 x 60 s | 5.10e+11 | 8.51e+09 | CPU 14.4 W, 5.90e+08 attempts/J; GPU 65 W, 1.31e+08 attempts/J (GPU: sampled power) |
+| 2026-12-01 | ultra7-perf-ac-gpu | Intel Core Ultra 7 255H + RTX 5060 Laptop GPU, AC, Performance | cuda | `deti_4_2_37_original.pdf` (1) | 3 x 60 s | 5.12e+11 | 8.53e+09 | CPU 14.3 W, 5.95e+08 attempts/J; GPU 65 W, 1.31e+08 attempts/J (GPU: sampled power) |
+| 2026-12-01 | ultra7-perf-ac-gpu | Intel Core Ultra 7 255H + RTX 5060 Laptop GPU, AC, Performance | cuda | `example_frame_001_original.png` (1) | 3 x 60 s | 4.78e+11 | 7.97e+09 | CPU 14.4 W, 5.56e+08 attempts/J; GPU 65 W, 1.23e+08 attempts/J (GPU: sampled power) |
+| 2026-12-01 | ultra7-perf-ac-gpu | Intel Core Ultra 7 255H + RTX 5060 Laptop GPU, AC, Performance | cuda | `example_frame_001.ppm.gz` (1) | 3 x 60 s | 5.13e+11 | 8.56e+09 | CPU 14.3 W, 5.98e+08 attempts/J; GPU 65 W, 1.32e+08 attempts/J (GPU: sampled power) |
+| 2026-12-01 | ultra7-perf-ac-mpi-rank0 | Ultra 7 255H + RTX 5060 Laptop, MPI 2 ranks (cuda + omp_hybrid), rank only | cuda | `example_frame_001.ppm` (1) | 3 x 60 s | 4.54e+11 | 7.57e+09 | NA |
+| 2026-12-01 | ultra7-perf-ac-mpi-rank1 | Ultra 7 255H + RTX 5060 Laptop, MPI 2 ranks (cuda + omp_hybrid), rank only | omp_hybrid | `example_frame_001.ppm` (1) | 3 x 60 s | 3.29e+10 | 5.49e+08 | NA |
+| 2026-12-01 | ultra7-perf-ac-mpi | Ultra 7 255H + RTX 5060 Laptop, MPI 2 ranks (cuda + omp_hybrid), total | mpi | `example_frame_001.ppm` (1) | 3 x 60 s | 4.88e+11 | 8.13e+09 | CPU 27.9 W, 2.89e+08 attempts/J; GPU 52 W, 1.56e+08 attempts/J (GPU: sampled power) |
+| 2026-12-01 | ultra7-perf-ac-mpi-rank0 | Ultra 7 255H + RTX 5060 Laptop, MPI 2 ranks (cuda + omp_hybrid), rank only | cuda | `deti_4_2_37_original.pdf` (1) | 3 x 60 s | 4.65e+11 | 7.75e+09 | NA |
+| 2026-12-01 | ultra7-perf-ac-mpi-rank1 | Ultra 7 255H + RTX 5060 Laptop, MPI 2 ranks (cuda + omp_hybrid), rank only | omp_hybrid | `deti_4_2_37_original.pdf` (1) | 3 x 60 s | 2.71e+10 | 4.52e+08 | NA |
+| 2026-12-01 | ultra7-perf-ac-mpi | Ultra 7 255H + RTX 5060 Laptop, MPI 2 ranks (cuda + omp_hybrid), total | mpi | `deti_4_2_37_original.pdf` (1) | 3 x 60 s | 4.92e+11 | 8.2e+09 | CPU 25.3 W, 3.24e+08 attempts/J; GPU 54 W, 1.51e+08 attempts/J (GPU: sampled power) |
+| 2026-12-01 | ultra7-perf-ac-mpi-rank0 | Ultra 7 255H + RTX 5060 Laptop, MPI 2 ranks (cuda + omp_hybrid), rank only | cuda | `example_frame_001_original.png` (1) | 3 x 60 s | 4.31e+11 | 7.18e+09 | NA |
+| 2026-12-01 | ultra7-perf-ac-mpi-rank1 | Ultra 7 255H + RTX 5060 Laptop, MPI 2 ranks (cuda + omp_hybrid), rank only | omp_hybrid | `example_frame_001_original.png` (1) | 3 x 60 s | 2.60e+10 | 4.34e+08 | NA |
+| 2026-12-01 | ultra7-perf-ac-mpi | Ultra 7 255H + RTX 5060 Laptop, MPI 2 ranks (cuda + omp_hybrid), total | mpi | `example_frame_001_original.png` (1) | 3 x 60 s | 4.57e+11 | 7.61e+09 | CPU 25.6 W, 2.98e+08 attempts/J; GPU 54 W, 1.41e+08 attempts/J (GPU: sampled power) |
+| 2026-12-01 | ultra7-perf-ac-mpi-rank0 | Ultra 7 255H + RTX 5060 Laptop, MPI 2 ranks (cuda + omp_hybrid), rank only | cuda | `example_frame_001.ppm.gz` (1) | 3 x 60 s | 4.54e+11 | 7.57e+09 | NA |
+| 2026-12-01 | ultra7-perf-ac-mpi-rank1 | Ultra 7 255H + RTX 5060 Laptop, MPI 2 ranks (cuda + omp_hybrid), rank only | omp_hybrid | `example_frame_001.ppm.gz` (1) | 3 x 60 s | 3.51e+10 | 5.85e+08 | NA |
+| 2026-12-01 | ultra7-perf-ac-mpi | Ultra 7 255H + RTX 5060 Laptop, MPI 2 ranks (cuda + omp_hybrid), total | mpi | `example_frame_001.ppm.gz` (1) | 3 x 60 s | 4.89e+11 | 8.16e+09 | CPU 28.0 W, 2.91e+08 attempts/J; GPU 52 W, 1.58e+08 attempts/J (GPU: sampled power) |
 | 2026-11-25 | m5-metal | Apple M5 GPU (10 cores), on AC power | metal | `example_frame_001.ppm` (1) | 3 x 10 s | 9.19e10 | 1.53e+09 | NA (no RAPL / NVML) |
 | 2026-11-25 | m5-metal | Apple M5 GPU (10 cores), on AC power | metal | `deti_4_2_37_original.pdf` (1) | 3 x 10 s | 8.92e10 | 1.49e+09 | NA (no RAPL / NVML) |
 | 2026-11-25 | m5-metal | Apple M5 GPU (10 cores), on AC power | metal | `example_frame_001_original.png` (1) | 3 x 10 s | 8.46e10 | 1.41e+09 | NA (no RAPL / NVML) |
@@ -342,3 +358,19 @@ makefile default):
 - Caveat: the CSV does not store which CPU `taskset` used; `bench_all.sh` picks one CPU per distinct `lscpu` MAXMHZ, and
   on this CPU the P-cores report two values (4700 and 4600 MHz), so check that the `-1E` runs really ran on an E-core
   (the numbers, ~10 W and SHA-NI 3x AVX2, look like an E-core).
+
+Core Ultra 7 255H + RTX 5060 Laptop GPU (André's laptop, 2026-12-01, AC, Performance, 3 x 60 s, `ultra7-perf-ac-gpu` and
+`ultra7-perf-ac-mpi*` labels; GPU energy summed from NVML power samples every 100 ms, because NVML's total energy counter
+is wrong on this GPU; the earlier wrong GPU energy values of this laptop are NA in `results.csv`):
+
+| File | cuda alone | MPI total (cuda + omp_hybrid) | cuda rank | omp_hybrid rank | Total vs cuda alone |
+|---|---|---|---|---|---|
+| PPM | 5.10e11 | 4.88e11 | 4.54e11 | 3.29e10 | -4.3 % |
+| PDF | 5.12e11 | 4.92e11 | 4.65e11 | 2.71e10 | -3.9 % |
+| PNG | 4.78e11 | 4.57e11 | 4.31e11 | 2.60e10 | -4.4 % |
+| GZIP | 5.13e11 | 4.89e11 | 4.54e11 | 3.51e10 | -4.7 % |
+
+- `cuda` alone: 4.8..5.1e11 attempts/min at ~65 W GPU, 1.2..1.3e8 attempts/J (GPU), ~1/5 of the RTX 4090.
+- MPI is slower than the GPU alone on every format (same day, back to back): the CPU rank adds 5..7 %, but the GPU drops
+  from ~65 W to ~52 W and the cuda rank loses ~11 % (CPU and GPU share one power and cooling budget in a laptop).
+  Same conclusion as on the RTX 4090 server: GPU + CPU with MPI on one machine is not worth it.

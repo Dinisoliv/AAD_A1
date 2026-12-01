@@ -18,8 +18,8 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 |---|---|---|---|---|
 | Common part | ✅ 6 of 6 tasks | 0 | 0 | Rafael |
 | Group 1: CPU SIMD line | 8 of 8 (PDF, PPM, AVX/NEON, AVX2/AVX-512, OpenMP, CPU energy, other framework: Metal, server + clients) | 0 | 0 | Rafael + Guilherme |
-| Group 2: GPU line | 8 of 8 (PNG front-end, GZIP extra file type, CUDA engine, CUDA tuning, GPU energy, WebAssembly ± SIMD, SHA hardware instructions, MPI) | 1 (MPI on 2 machines) | 0 | Dinis + André |
-| Unassigned | 1 of 2 (phones, through the WebAssembly page) | 0 | 1 | Dinis |
+| Group 2: GPU line | 8 of 8 (PNG front-end, GZIP extra file type, CUDA engine, CUDA tuning, GPU energy, WebAssembly ± SIMD, SHA hardware instructions, MPI) | 0 | 0 | Dinis + André |
+| Unassigned | 1 of 1 (phones, through the WebAssembly page; Raspberry Pi dropped) | 0 | 0 | Dinis |
 | Planning | work plan + ideas list | | | Dinis |
 
 ## Team activity (one line per person per day; per commit: [docs/activity.md](docs/activity.md))
@@ -86,7 +86,7 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 | Extra file type front-end | mandatory | ✅ GZIP | André |
 | CUDA engine | mandatory | ✅ all 4 formats (fast kernels) | Dinis |
 | CUDA tuning | recommended | ✅ `cuda_tune`, v1 → final +40 % (PPM) | Dinis |
-| MPI | recommended | ✅ `sha1_mpi` (branch `mpi`): any engine per rank (`-E cuda,omp`), GPU + CPU in one search (RTX 4090 server: +1.8 % on PPM, ≈ 0 on the others); 2 machines ⏳ | André |
+| MPI | recommended | ✅ `sha1_mpi` (branch `mpi`): any engine per rank (`-E cuda,omp`), GPU + CPU in one search (RTX 4090 server: +1.8 % on PPM, ≈ 0 on the others; Core Ultra 7 + RTX 5060 Laptop: -4 %); 2 machines not done (team decision) | André |
 | WebAssembly ± SIMD | recommended / optional | ✅ browser page, `scalar` + `wasm_simd` + `wasm_simd8`, laptop (Chrome, Firefox) + 3 phones | Dinis |
 | SHA hardware instructions | optional | ✅ x86 SHA-NI (`shani*`, `omp_shani`, `omp_hybrid`) + ARM SHA1 (`armsha*`, `omp_armsha` = all cores x `armsha_x8`; M5: 2.1-2.4x `omp`) | André |
 | Energy: GPU | recommended | ✅ NVML; power-limit sweep | Dinis |
@@ -106,6 +106,7 @@ PPM (1 tail chunk), median attempts/min; all runs, the other formats and the ene
 | metal (fast kernel) | Apple M5 GPU | 1.29e11 | 2.0 | 1.37e8 (GPU) |
 | omp_hybrid (16 cores: avx2 on P-cores, SHA-NI on E-cores) | Core Ultra 7 255H | 4.32e10 | 6.0 | NA |
 | cuda | RTX 4090 | 2.50e12 | 0.10 | 1.02e8 (GPU) |
+| cuda | RTX 5060 Laptop GPU (Core Ultra 7) | 5.10e11 | 0.51 | 1.31e8 (GPU) |
 | wasm_simd8 (12 workers, Chrome) | i7-1355U, browser | 7.93e9 | 33 | NA |
 | omp (12 threads x avx2), native | i7-1355U | 1.03e10 | 25 | 7.15e6 (CPU) |
 | omp_shani (12 threads x SHA-NI) | i7-1355U | 1.23e10 | 21 | 1.69e7 (CPU) |
@@ -118,7 +119,7 @@ PPM (1 tail chunk), median attempts/min; all runs, the other formats and the ene
 | Task | Status |
 |---|---|
 | Phones | ✅ in the browser (WebAssembly page): Nothing Phone (1), Galaxy S24 (normal + power saving), iPhone; 32-bit hit on the S24 ([Group 2](docs/group2.md)) |
-| Raspberry Pi | ⬜ |
+| Raspberry Pi | not done (team decision, 2026-12-01) |
 
 ## Final hit files (deliverable)
 
@@ -135,6 +136,13 @@ i7-12700H, 20 threads, power mode not recorded):
 - The PDF search starts at counter 5000000000: from 0 it finds the teacher's counter 4051364713 first, i.e. the teacher's
   `deti_4_2_37_final.pdf` byte by byte (good as a correctness check, but not our own file).
 - The earlier `example_frame_001_final.ppm` was a 24-bit test (`...9d000000`), not valid for the submission; replaced.
+
+## Decisions (2026-12-01)
+
+- Not done: MPI on 2 machines, Raspberry Pi.
+- CUDA: every run was made on one machine under the same conditions, so no repeated runs.
+- Browser (WebAssembly): PPM only.
+- Optional, for the future: CPU energy on the GPU server (its RAPL reading is not valid); a quiet Apple M5 CPU run (Rafael).
 
 ## Ideas (from `WORK_PLAN.md`, not committed)
 
