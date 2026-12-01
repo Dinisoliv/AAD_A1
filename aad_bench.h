@@ -10,8 +10,8 @@
 // energy  (Y1): CPU RAPL counters /sys/class/powercap/intel-rapl:N/energy_uj (Intel, and recent AMD on Linux),
 //               read before and after each run -> joules and attempts per joule; "NA" if they cannot be read
 //               (recent Linux needs: sudo chmod a+r /sys/class/powercap/intel-rapl:*/energy_uj)
-//         GPU:  NVIDIA NVML total energy counter of every GPU (nvmlDeviceGetTotalEnergyConsumption, milli-joules,
-//               whole board, Volta or newer), read the same way, before and after each run; NVML is loaded at run
+//         GPU:  NVIDIA NVML power of every GPU (nvmlDeviceGetPowerUsage, whole board) sampled every 100 ms and
+//               summed into joules (Y2), read the same way, before and after each run; NVML is loaded at run
 //               time (dlopen libnvidia-ml.so.1, it comes with the NVIDIA driver), so nothing changes in the build and
 //               on a machine without an NVIDIA GPU it is simply "NA"; no root needed
 //         CPU and GPU are reported separately, plus attempts per joule of CPU + GPU together (for GPU engines the CPU
@@ -26,6 +26,7 @@
 
 #include <math.h>
 #include <dlfcn.h>
+#include <pthread.h>
 #ifdef __APPLE__
 # include <sys/sysctl.h> // machine_name(): the CPU model on macOS (there is no /proc/cpuinfo)
 #endif
@@ -114,7 +115,7 @@ static double rapl_joules(const rapl_t *before,const rapl_t *after)
 typedef int (*nvml_init_t)(void);
 typedef int (*nvml_count_t)(unsigned int *);
 typedef int (*nvml_handle_t)(unsigned int,void **);
-typedef int (*nvml_energy_t)(void *,unsigned long long *);
+typedef int (*nvml_power_t)(void *,unsigned int *);
 typedef int (*nvml_name_t)(void *,char *,unsigned int);
 
 typedef struct
@@ -127,7 +128,7 @@ gpu_energy_t;
 static int nvml_state = 0;                // 0 = not tried yet, 1 = working, -1 = not available
 static unsigned int nvml_n_gpus = 0;
 static void *nvml_gpu[NVML_MAX_GPUS];
-static nvml_energy_t nvml_energy;
+static nvml_power_t nvml_power;
 static nvml_name_t nvml_name;
 
 static int nvml_open(void)
@@ -141,17 +142,17 @@ static int nvml_open(void)
   nvml_init_t init = (nvml_init_t)dlsym(lib,"nvmlInit_v2");
   nvml_count_t count = (nvml_count_t)dlsym(lib,"nvmlDeviceGetCount_v2");
   nvml_handle_t handle = (nvml_handle_t)dlsym(lib,"nvmlDeviceGetHandleByIndex_v2");
-  nvml_energy = (nvml_energy_t)dlsym(lib,"nvmlDeviceGetTotalEnergyConsumption");
+  nvml_power = (nvml_power_t)dlsym(lib,"nvmlDeviceGetPowerUsage");
   nvml_name = (nvml_name_t)dlsym(lib,"nvmlDeviceGetName");
-  if(init == NULL || count == NULL || handle == NULL || nvml_energy == NULL || nvml_name == NULL || init() != 0)
+  if(init == NULL || count == NULL || handle == NULL || nvml_power == NULL || nvml_name == NULL || init() != 0)
     return nvml_state;
   unsigned int n = 0;
   if(count(&n) != 0)
     return nvml_state;
   for(unsigned int i = 0;i < n && nvml_n_gpus < NVML_MAX_GPUS;i++)
   {
-    unsigned long long mj;
-    if(handle(i,&nvml_gpu[nvml_n_gpus]) == 0 && nvml_energy(nvml_gpu[nvml_n_gpus],&mj) == 0) // skip GPUs without the counter
+    unsigned int mw;
+    if(handle(i,&nvml_gpu[nvml_n_gpus]) == 0 && nvml_power(nvml_gpu[nvml_n_gpus],&mw) == 0) // skip GPUs without it
       nvml_n_gpus++;
   }
   if(nvml_n_gpus > 0)
@@ -159,21 +160,84 @@ static int nvml_open(void)
   return nvml_state;
 }
 
+// Y2: the GPU energy is summed from power samples, not read from NVML's total energy counter: on the RTX 5060 Laptop
+//     that counter is wrong (210-913 W while nvidia-smi and nvmlDeviceGetPowerUsage both say 10-40 W, and not even by
+//     a fixed factor); a thread, started by the first gpu_energy_read(), reads the power of every GPU every
+//     NVML_SAMPLE_MS and adds power x time (trapezoids) to a running total; gpu_energy_read() also takes a sample
+//     itself, so the total is up to date at the moment of the reading (the edges of a run are not rounded to
+//     NVML_SAMPLE_MS); to the callers it is still a counter of joules, read before and after a run
+#define NVML_SAMPLE_MS 100
+
+static pthread_mutex_t nvml_lock = PTHREAD_MUTEX_INITIALIZER;
+static int nvml_sampling = 0;             // 0 = sampler not started, 1 = running, -1 = a reading failed (NA from then on)
+static double nvml_joules[NVML_MAX_GPUS]; // joules summed since the sampler started
+static double nvml_watts[NVML_MAX_GPUS];  // power at the last sample
+static double nvml_last_time;             // time of the last sample (s)
+
+static double nvml_time(void)
+{
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC,&t);
+  return (double)t.tv_sec + 1.0e-9 * (double)t.tv_nsec;
+}
+
+// one sample of every GPU (nvml_lock held)
+static void nvml_sample(void)
+{
+  double now = nvml_time(),dt = now - nvml_last_time;
+  for(unsigned int i = 0;i < nvml_n_gpus;i++)
+  {
+    unsigned int mw;
+    if(nvml_power(nvml_gpu[i],&mw) != 0)
+    {
+      nvml_sampling = -1;
+      return;
+    }
+    double w = 1.0e-3 * (double)mw; // milliwatts -> watts
+    nvml_joules[i] += 0.5 * (nvml_watts[i] + w) * dt;
+    nvml_watts[i] = w;
+  }
+  nvml_last_time = now;
+}
+
+static void *nvml_sampler(void *arg)
+{
+  struct timespec period = { 0,NVML_SAMPLE_MS * 1000000L };
+  (void)arg;
+  for(;;)
+  {
+    nanosleep(&period,NULL);
+    pthread_mutex_lock(&nvml_lock);
+    if(nvml_sampling == 1)
+      nvml_sample();
+    pthread_mutex_unlock(&nvml_lock);
+  }
+  return NULL;
+}
+
 static void gpu_energy_read(gpu_energy_t *g)
 {
   g->n = 0;
   if(nvml_open() != 1)
     return;
-  for(unsigned int i = 0;i < nvml_n_gpus;i++)
-  {
-    unsigned long long mj;
-    if(nvml_energy(nvml_gpu[i],&mj) != 0)
-    {
-      g->n = 0; // a failed reading: the whole measurement is NA
-      return;
-    }
-    g->joules[g->n++] = 1.0e-3 * (double)mj; // milli-joules -> joules (a 64-bit counter, it does not wrap)
+  pthread_mutex_lock(&nvml_lock);
+  if(nvml_sampling == 0)
+  { // first reading: the first sample (no energy yet) and the sampler thread (it runs until the program ends)
+    nvml_sampling = 1;
+    nvml_last_time = nvml_time();
+    nvml_sample();
+    pthread_t thread;
+    if(nvml_sampling == 1 && pthread_create(&thread,NULL,nvml_sampler,NULL) == 0)
+      pthread_detach(thread);
+    else
+      nvml_sampling = -1;
   }
+  else if(nvml_sampling == 1)
+    nvml_sample();
+  if(nvml_sampling == 1)
+    for(unsigned int i = 0;i < nvml_n_gpus;i++)
+      g->joules[g->n++] = nvml_joules[i];
+  pthread_mutex_unlock(&nvml_lock);
 }
 
 // joules used by all GPUs between two readings, NAN if not available
