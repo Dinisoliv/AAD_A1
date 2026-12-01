@@ -740,16 +740,10 @@ date,label,machine,engine,file,tail_chunks,zero_bits,seconds,attempts,attempts_p
 2026-11-30 14:05,i9-10940X-t28,"Intel(R) Core(TM) i9-10940X CPU @ 3.30GHz (28 cores) + NVIDIA GeForce RTX 4090",omp,examples/example_frame_001.ppm,1,32,20.111,17179869184,51254480217,8,23.412,733791183,183.407,93670739,83066979
 2026-11-30 14:05,i9-10940X-t28,"Intel(R) Core(TM) i9-10940X CPU @ 3.30GHz (28 cores) + NVIDIA GeForce RTX 4090",omp,examples/example_frame_001.ppm,1,32,20.106,17179869184,51268080695,8,23.402,734118444,180.555,95150337,84232783
 2026-11-30 14:05,i9-10940X-t28,"Intel(R) Core(TM) i9-10940X CPU @ 3.30GHz (28 cores) + NVIDIA GeForce RTX 4090",omp,examples/example_frame_001.ppm,1,32,20.107,17179869184,51265101846,7,23.398,734235284,190.524,90171680,80308915
-2026-11-30 15:29,-,"Intel(R) Core(TM) Ultra 7 255H (16 cores) + NVIDIA GeForce RTX 5060 Laptop GPU",omp_hybrid,examples/example_frame_001.ppm,1,32,1.961,1358954496,41577080420,1,NA,NA,NA,NA,NA
 2026-11-30 15:29,net-2machines,"1 clients",net,examples/example_frame_001.ppm,1,32,2.040,1358954496,39971797105,1,NA,NA,NA,NA,NA
-2026-11-30 15:30,-,"Intel(R) Core(TM) Ultra 7 255H (16 cores) + NVIDIA GeForce RTX 5060 Laptop GPU",omp_hybrid,examples/deti_4_2_37_original.pdf,1,32,4.069,2432696320,35875423447,1,NA,NA,NA,NA,NA
 2026-11-30 15:30,net-2machines,"1 clients",net,examples/deti_4_2_37_original.pdf,1,32,4.198,2432696320,34770181383,1,NA,NA,NA,NA,NA
-2026-11-30 15:30,-,"Intel(R) Core(TM) Ultra 7 255H (16 cores) + NVIDIA GeForce RTX 5060 Laptop GPU",omp_hybrid,examples/example_frame_001_original.png,1,32,17.553,10838475562,37049044116,1,NA,NA,NA,NA,NA
 2026-11-30 15:30,net-2machines,"1 clients",net,examples/example_frame_001_original.png,1,32,17.633,10838475562,36879528853,1,NA,NA,NA,NA,NA
-2026-11-30 15:31,-,"Intel(R) Core(TM) Ultra 7 255H (16 cores) + NVIDIA GeForce RTX 5060 Laptop GPU",omp_hybrid,examples/example_frame_001.ppm.gz,1,32,15.870,11845964598,44785355347,1,NA,NA,NA,NA,NA
 2026-11-30 15:31,net-2machines,"1 clients",net,examples/example_frame_001.ppm.gz,1,32,15.967,11845964598,44515147940,1,NA,NA,NA,NA,NA
-2026-11-30 15:34,mac-omp,"Apple M5 (10 cores)",omp,examples/example_frame_001.ppm,1,32,0.130,16777216,7729654918,0,NA,NA,NA,NA,NA
-2026-11-30 15:34,-,"Intel(R) Core(TM) Ultra 7 255H (16 cores) + NVIDIA GeForce RTX 5060 Laptop GPU",omp_hybrid,examples/example_frame_001.ppm,1,32,2.736,1895825408,41579145816,1,NA,NA,NA,NA,NA
 2026-11-30 15:34,net-2machines,"2 clients",net,examples/example_frame_001.ppm,1,32,11.629,1912602624,9868191040,1,NA,NA,NA,NA,NA
 2026-11-30 14:20,i7-1355U-1P-clang_O2,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",avx2,examples/example_frame_001.ppm,1,32,60.014,2466250752,2465683271,2,718.001,3434885,NA,NA,NA
 2026-11-30 14:20,i7-1355U-1P-clang_O2,"13th Gen Intel(R) Core(TM) i7-1355U (12 cores)",avx2,examples/example_frame_001.ppm,1,32,60.069,2470445056,2467624867,1,702.233,3517983,NA,NA,NA
