@@ -24,3 +24,5 @@ bench_*.log
 bench_all.lock
 
 .claude/
+.~lock.*#
+submission/
