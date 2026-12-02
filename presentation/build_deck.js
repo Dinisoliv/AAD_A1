@@ -70,8 +70,9 @@ function stat(s, x, y, w, big, small, color = COL.amber) {
 // =========================================================================================== 0. title
 {
   const s = pres.addSlide({ masterName: "DARK" });
-  s.addText("c8577147ed9038976bfa23b9fba717f6", { isTextBox: true, x: MX, y: 1.5, w: 9.2, h: 0.6, fontFace: "Courier New", fontSize: 26, color: COL.grey, margin: 0 });
-  s.addText("00000000", { isTextBox: true, x: MX + 6.75, y: 1.5, w: 3, h: 0.6, fontFace: "Courier New", fontSize: 26, bold: true, color: COL.amber, margin: 0 });
+  s.addText([{ text: "c8577147ed9038976bfa23b9fba717f6", options: { color: COL.grey } },
+             { text: "00000000", options: { color: COL.amber, bold: true } }],
+    { isTextBox: true, x: MX, y: 1.5, w: 11, h: 0.6, fontFace: "Courier New", fontSize: 26, margin: 0 });
   s.addText("Finding files whose SHA1 ends in 32 zero bits", { isTextBox: true, x: MX, y: 2.4, w: 11.5, h: 1.6, fontFace: "Cambria", fontSize: 44, bold: true, color: COL.white, margin: 0 });
   s.addText("From one CPU core to GPUs, browsers and phones: speed, energy and what we learned", { isTextBox: true, x: MX, y: 4.05, w: 11.5, h: 0.6, fontFace: "Calibri", fontSize: 20, color: COL.line, margin: 0 });
   s.addText("AAD 2026, assignment A1  ·  Dinis, André, Rafael, Guilherme", { isTextBox: true, x: MX, y: 6.3, w: 11.5, h: 0.5, fontFace: "Calibri", fontSize: 16, color: COL.grey, margin: 0 });
@@ -193,7 +194,7 @@ function stat(s, x, y, w, big, small, color = COL.amber) {
   const last = (n) => D.scaling[n][D.scaling[n].length - 1];
   text(s, names.map((n) => [n.replace(/ \(.*/, "") + ": ", `${x2(last(n).speedup)} with ${last(n).t} threads`]),
     { x: 9.5, y: 1.5, w: W - MX - 9.5, h: 3 });
-  text(s, ["Hybrid laptops: P-cores first, then slower E-cores and a fixed power budget"], { x: 9.5, y: 4.4, w: W - MX - 9.5, h: 1.5, fontSize: 14 });
+  text(s, ["Hybrid laptops: P-cores first, then slower E-cores and a fixed power budget"], { x: 9.5, y: 4.9, w: W - MX - 9.5, h: 1.5, fontSize: 14 });
 }
 
 // =========================================================================================== 7. SHA-NI vs AVX2 per core type
@@ -269,19 +270,19 @@ function stat(s, x, y, w, big, small, color = COL.amber) {
 // =========================================================================================== 11. distribution
 {
   const s = slide("Distribution: MPI and server + clients",
-    "MPI on one machine: rank 0 = cuda, rank 1 = omp (all CPU cores). Both bars of a machine are % of its GPU alone. Server + clients: 2 clients reach 96–99 % of their summed speed.");
-  const M = D.mpi, cats = [];
-  const gpu = [], cpu = [];
-  M.forEach((m) => { cats.push(`${m.machine}\nGPU alone`, `${m.machine}\nMPI GPU + CPU`);
-    gpu.push(100, 100 * m.gpu_rank / m.alone); cpu.push(0, 100 * m.cpu_rank / m.alone); });
-  s.addChart(pres.charts.BAR, [{ name: "GPU (cuda rank)", labels: cats, values: gpu }, { name: "CPU (omp rank)", labels: cats, values: cpu }],
-    Object.assign({ x: MX, y: 1.25, w: 7.6, h: 5.6, barDir: "col", barGrouping: "stacked", chartColors: [COL.teal, COL.amber],
-      valAxisMinVal: 0, valAxisMaxVal: 110, valAxisLabelFormatCode: "0", showValue: true, dataLabelFormatCode: "0.0;;;",
-      dataLabelPosition: "ctr", showLegend: true, legendPos: "t", showTitle: true, title: "% of the GPU alone (PPM)" }, chartText, grid()));
-  M.forEach((m, i) => stat(s, 8.6, 1.4 + i * 1.5, W - MX - 8.6, (m.total / m.alone >= 1 ? "+" : "") + pct(m.total / m.alone - 1, 1),
-    `${m.machine}: MPI total vs GPU alone`, m.total >= m.alone ? COL.teal : COL.red));
-  stat(s, 8.6, 4.4, W - MX - 8.6, "96–99 %", "server + 2 clients: share of the clients' summed speed (also across 2 real machines)", COL.teal);
-  caption(s, "The CPU adds 2–7 % of a GPU, and in the laptop the GPU loses more than that (shared power and cooling).");
+    "MPI on one machine: rank 0 = cuda, rank 1 = omp on all CPU cores, cuda alone as the reference. Server + clients: 2 clients reach 96-99 % of their summed speed.");
+  const M = D.mpi;
+  M.forEach((m, i) => stat(s, MX, 1.4 + i * 1.5, 4.6, (m.total / m.alone >= 1 ? "+" : "") + pct(m.total / m.alone - 1, 1),
+    `${m.machine}: MPI (GPU + CPU) vs GPU alone`, m.total >= m.alone ? COL.teal : COL.red));
+  stat(s, MX, 4.4, 4.6, "96–99 %", "server + 2 clients: share of the clients' summed speed (also across 2 real machines)", COL.teal);
+  s.addText("Why GPU + CPU with MPI does not pay off", { isTextBox: true, x: 5.8, y: 1.4, w: W - MX - 5.8, h: 0.5,
+    fontFace: "Cambria", fontSize: 20, bold: true, color: COL.ink, margin: 0 });
+  text(s, [
+    ["The CPU is small next to the GPU: ", `the omp rank adds ${pct(M[0].cpu_rank / M[0].alone, 1)} (RTX 4090) and ${pct(M[1].cpu_rank / M[1].alone, 1)} (RTX 5060) of the GPU's speed`],
+    ["The GPU needs the CPU: ", "one CPU thread launches the kernels and collects the hits; with every core busy searching, it likely waits for a core"],
+    ["Shared power and cooling (laptop): ", `the GPU drops from ~65 W to ~52 W and the cuda rank loses ${pct(1 - M[1].gpu_rank / M[1].alone)}, more than the CPU adds`],
+    ["Where it does help: ", "several machines, or devices of similar speed; server + clients already shares the work almost perfectly"],
+  ], { x: 5.8, y: 2.05, w: W - MX - 5.8, h: 4.5, fontSize: 15 });
 }
 
 // =========================================================================================== 12. browser
@@ -322,7 +323,7 @@ function stat(s, x, y, w, big, small, color = COL.amber) {
 
 // =========================================================================================== 14. surprises
 {
-  const s = slide("Surprises",
+  const s = slide("Surprises and findings",
     "M5 numbers: medians, started cool (m5-cool) vs inside the 2 h benchmark (m5-perf-ac). omp_armsha left out of the chart: it also has an unexplained slow mode.");
   text(s, [
     ["SHA-NI: ", "0.48× AVX2 on a P-core, 1.74× on an E-core (i7-1355U)"],
@@ -342,35 +343,22 @@ function stat(s, x, y, w, big, small, color = COL.amber) {
 
 // =========================================================================================== 15. how the work was done
 {
-  const s = slide("How the work was done",
-    "Design decisions are written down with IDs in docs/ (CU1…, WA1…, SA…, MPA…). docs/activity.md has one row per commit.");
-  text(s, [
-    ["Defined by us: ", "the tasks and their order (a step-by-step plan per part), every design decision, who does what"],
-    ["Done with AI (Claude): ", "mostly writing the code to our specifications, and the tests: every engine checked against scalar (124 checks native, 87 in WebAssembly)"],
-    ["Led by us: ", "reviewing the results, re-planning, and every measurement on our own machines"],
-  ], { x: MX, y: 1.4, w: 6.0, h: 5.2, fontSize: 15 });
-  const Cc = D.commits, wk = Cc.weeks.map((w) => "week " + w.split("W")[1]);
-  s.addChart(pres.charts.BAR, Cc.people.map((p) => ({ name: p, labels: wk, values: Cc.counts[p] })),
-    Object.assign({ x: 6.9, y: 1.25, w: W - MX - 6.9, h: 5.6, barDir: "col", barGrouping: "stacked", chartColors: SERIES,
-      valAxisMinVal: 0, showLegend: true, legendPos: "t", showTitle: true, title: "Commits per week (merges not counted)" }, chartText, grid()));
-}
-
-// =========================================================================================== 16. not done
-{
-  const s = slide("Not done (team decisions)",
-    "Team decisions, 2026-12-01.");
-  const items = [
-    ["MPI on 2 machines", "MPI was measured on one machine only (GPU + CPU)"],
-    ["Raspberry Pi", "not done"],
-    ["CPU energy on the GPU server", "its RAPL reading is not valid; optional"],
-    ["Browser on PDF, PNG, GZIP", "the browser was measured on PPM only"],
+  const s = slide("How the work was done");
+  const cards = [
+    ["Defined by us", "the tasks and their order (a step-by-step plan per part), every design decision, who does what", COL.slate],
+    ["Done with AI (Claude)", "mostly writing the code to our specifications, and the tests: every engine checked against scalar (124 checks native, 87 in WebAssembly)", COL.teal],
+    ["Led by us", "reviewing the results, re-planning, and every measurement on our own machines", COL.amber],
   ];
-  items.forEach((it, i) => {
-    const x = MX + (i % 2) * 6.15, y = 1.5 + Math.floor(i / 2) * 2.3;
-    s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y, w: 5.9, h: 2.0, fill: { color: COL.tint }, line: { color: COL.tint }, rectRadius: 0.08 });
-    s.addText(it[0], { isTextBox: true, x: x + 0.25, y: y + 0.2, w: 5.4, h: 0.6, fontFace: "Cambria", fontSize: 20, bold: true, color: COL.ink, margin: 0 });
-    s.addText(it[1], { isTextBox: true, x: x + 0.25, y: y + 0.85, w: 5.4, h: 0.9, fontFace: "Calibri", fontSize: 15, color: COL.body, margin: 0, valign: "top" });
+  const cw = (W - 2 * MX - 2 * 0.35) / 3;
+  cards.forEach(([t, d, c], i) => {
+    const x = MX + i * (cw + 0.35);
+    s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y: 1.6, w: cw, h: 4.2, fill: { color: COL.tint }, line: { color: COL.tint }, rectRadius: 0.08 });
+    s.addShape(pres.shapes.OVAL, { x: x + 0.3, y: 1.9, w: 0.55, h: 0.55, fill: { color: c }, line: { color: c } });
+    s.addText(String(i + 1), { isTextBox: true, x: x + 0.3, y: 1.9, w: 0.55, h: 0.55, fontFace: "Cambria", fontSize: 18, bold: true, color: COL.white, align: "center", valign: "middle", margin: 0 });
+    s.addText(t, { isTextBox: true, x: x + 0.3, y: 2.65, w: cw - 0.6, h: 0.9, valign: "top", fontFace: "Cambria", fontSize: 22, bold: true, color: COL.ink, margin: 0 });
+    s.addText(d, { isTextBox: true, x: x + 0.3, y: 3.65, w: cw - 0.6, h: 2.0, fontFace: "Calibri", fontSize: 16, color: COL.body, margin: 0, valign: "top" });
   });
+  caption(s, "Design decisions are written down with IDs in docs/ (CU1…, WA1…, SA…); docs/activity.md has one row per commit.");
 }
 
 pres.writeFile({ fileName: "presentation/AAD_A1.pptx" }).then((f) => console.log("written", f));

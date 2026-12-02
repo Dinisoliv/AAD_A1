@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-# AAD_A1 presentation: every number used by the slides, computed from results.csv, cuda_results/ and git log
+# AAD_A1 presentation: every number used by the slides, computed from results.csv and cuda_results/
 # usage: python3 presentation/make_data.py      (writes presentation/data.json; run from the repository root)
 #
 # Medians of the 3 runs of each (label, engine, file), the same rule as docs/results.md. Numbers that exist only in
 # the docs (browser, phones, CUDA steps) are copied from docs/group2.md and marked "from docs".
-import csv, json, statistics as st, subprocess, collections
+import csv, json, statistics as st, collections
 
 PPM, PDF, PNG, GZ = 'example_frame_001.ppm', 'deti_4_2_37_original.pdf', 'example_frame_001_original.png', 'example_frame_001.ppm.gz'
 FORMATS = [('PPM', PPM), ('PDF', PDF), ('PNG', PNG), ('GZIP', GZ)]
@@ -75,6 +75,7 @@ D['scaling'] = {
     'i7-12700H (6P+8E)': scaling('i7-12700H-perf-scaling-t', [1, 2, 4, 8, 12, 16, 20]),
     'i9-10940X (14 cores)': scaling('i9-10940X-t', [1, 2, 4, 8, 14, 20, 28]),
     'Apple M5 (10 cores)': scaling('m5-ac-quiet-t', list(range(1, 11))),
+    'Core Ultra 7 (6P+8E+2LP)': scaling('ultra7-perf-ac-t', [1, 2, 4, 6, 8, 10, 12, 14, 16]),
 }
 
 # 7. SHA-NI vs AVX2 per core type (PPM), and all cores
@@ -184,15 +185,6 @@ D['m5_heat'] = [
     {'engine': 'omp_armsha (10 cores)', 'cool': fast_median('m5-cool1-all', 'omp_armsha', PPM), 'hot': speed('m5-perf-ac-all', 'omp_armsha')},
     {'engine': 'metal (GPU)', 'cool': speed('m5-metal-fast', 'metal'), 'hot': speed('m5-perf-ac-gpu', 'metal')},
 ]
-
-# 15. commits per person per week (git log, merges excluded)
-who = {'dinisoliv': 'Dinis', 'Rafael Ferreira': 'Rafael', 'Guilherme Goulart': 'Guilherme', 'AndreSilva-ct': 'André'}
-log = subprocess.run(['git', 'log', '--no-merges', '--format=%an|%ad', '--date=format:%G-W%V'], capture_output=True, text=True).stdout.split('\n')
-weeks = collections.defaultdict(collections.Counter)
-for line in filter(None, log):
-    a, w = line.split('|'); weeks[w][who.get(a, a)] += 1
-D['commits'] = {'weeks': sorted(weeks), 'people': ['Rafael', 'Guilherme', 'André', 'Dinis'],
-                'counts': {p: [weeks[w][p] for w in sorted(weeks)] for p in ['Rafael', 'Guilherme', 'André', 'Dinis']}}
 
 json.dump(D, open('presentation/data.json', 'w'), indent=1)
 print('presentation/data.json written')
