@@ -116,7 +116,8 @@ function stat(s, x, y, w, big, small, color = COL.amber) {
     ["example_frame_001_final.ppm", "1150101451", "c8577147ed9038976bfa23b9fba717f600000000", "bit 0 of 20 colour bytes; opens fine"],
     ["example_frame_001_final.ppm.gz", "11648341971", "b7ae6f2a147d456d68a0bd350531f0f300000000", "gzip -t; zcat output identical"],
   ], { x: MX, y: 1.35, w: W - 2 * MX, fontSize: 12 }, [3.4, 1.3, 4.1, 3.33]);
-  text(s, [["Movie (the \"awesome\" item): ", "a 4 s clip, 96 frames, every frame's SHA1 ends in 00000000 (Metal on the Apple M5, about 8 min in total)"]],
+  text(s, [["Movie (the \"awesome\" item): ", "a 4 s clip, 96 frames, every frame's SHA1 ends in 00000000 (Metal on the Apple M5, about 8 min in total)"],
+           ["Archive: ", "the submitted archive's SHA1 also ends in 00000000"]],
     { x: MX, y: 4.6, w: W - 2 * MX, h: 0.8 });
 }
 
