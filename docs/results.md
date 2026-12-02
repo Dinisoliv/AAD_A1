@@ -235,6 +235,16 @@ Benchmarks (`sha1_search -B`, median of the runs):
 | 2026-11-30 | i7-12700H-ac-perf-1P-gcc_O2 | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, 1 P-core, gcc -O2 | avx2 | `example_frame_001.ppm` (1) | 3 x 60 s | 2.39e+09 | 3.98e+07 | CPU 22.2 W, 1.79e+06 attempts/J |
 | 2026-11-30 | i7-12700H-ac-perf-1P-clang_O2 | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, 1 P-core, clang -O2 | avx2 | `example_frame_001.ppm` (1) | 3 x 60 s | 2.84e+09 | 4.73e+07 | CPU 22.9 W, 2.07e+06 attempts/J |
 | 2026-11-30 | i7-12700H-ac-perf-1P-clang_O3 | Intel Core i7-12700H (6P+8E, 20 threads), AC, Performance, 1 P-core, clang -O3 | avx2 | `example_frame_001.ppm` (1) | 3 x 60 s | 2.93e+09 | 4.88e+07 | CPU 23.3 W, 2.10e+06 attempts/J |
+| 2026-12-02 | m5-cool-1P | Apple M5 (MacBook Air, fanless), AC, 1 core, started cool | neon | `example_frame_001.ppm` (1) | 3 x 60 s | 1.98e9 | 3.3e+07 | NA |
+| 2026-12-02 | m5-cool-1P | Apple M5 (MacBook Air, fanless), AC, 1 core, started cool | armsha_x8 | `example_frame_001.ppm` (1) | 3 x 60 s | 3.90e9 | 6.5e+07 | NA |
+| 2026-12-02 | m5-cool-all | Apple M5 (MacBook Air, fanless), AC, 10 cores, started cool | omp | `example_frame_001.ppm` (1) | 3 x 60 s | 1.22e10 | 2.03e+08 | NA |
+| 2026-12-02 | m5-cool-all | Apple M5 (MacBook Air, fanless), AC, 10 cores, started cool | omp | `deti_4_2_37_original.pdf` (1) | 3 x 60 s | 1.28e10 | 2.14e+08 | NA |
+| 2026-12-02 | m5-cool1-all | Apple M5 (MacBook Air, fanless), AC, 10 cores, started cool | omp | `example_frame_001_original.png` (1) | 3 x (5 min cool + 60 s) | 1.24e10 | 2.06e+08 | NA |
+| 2026-12-02 | m5-cool1-all | Apple M5 (MacBook Air, fanless), AC, 10 cores, started cool | omp | `example_frame_001.ppm.gz` (1) | 3 x (5 min cool + 60 s) | 1.34e10 | 2.23e+08 | NA |
+| 2026-12-02 | m5-cool1-all | Apple M5 (MacBook Air, fanless), AC, 10 cores, started cool | omp_armsha | `example_frame_001.ppm` (1) | 3 x (5 min cool + 60 s); slow run 6.85e9 | 2.74e10 | 4.57e+08 | NA |
+| 2026-12-02 | m5-cool1-all | Apple M5 (MacBook Air, fanless), AC, 10 cores, started cool | omp_armsha | `deti_4_2_37_original.pdf` (1) | 3 x (5 min cool + 60 s); fast run 2.44e10 | 6.60e9 | 1.1e+08 | NA |
+| 2026-12-02 | m5-cool1-all | Apple M5 (MacBook Air, fanless), AC, 10 cores, started cool | omp_armsha | `example_frame_001_original.png` (1) | 3 x (5 min cool + 60 s); slow run 1.42e10 | 2.52e10 | 4.2e+08 | NA |
+| 2026-12-02 | m5-cool1-all | Apple M5 (MacBook Air, fanless), AC, 10 cores, started cool | omp_armsha | `example_frame_001.ppm.gz` (1) | 3 x (5 min cool + 60 s); fast run 2.66e10 | 7.05e9 | 1.17e+08 | NA |
 
 cloud-vm: 5 s test runs. thinkpad: report-quality runs (`-B 60 -r 3`, raw data in `results.csv`); runs within 0.4 % of each other;
 ≈ 6.4 min and ≈ 15 kJ per 32-bit hit; power is the whole CPU package (other cores, integrated GPU), not only this program;
@@ -374,3 +384,18 @@ is wrong on this GPU; the earlier wrong GPU energy values of this laptop are NA 
 - MPI is slower than the GPU alone on every format (same day, back to back): the CPU rank adds 5..7 %, but the GPU drops
   from ~65 W to ~52 W and the cuda rank loses ~11 % (CPU and GPU share one power and cooling budget in a laptop).
   Same conclusion as on the RTX 4090 server: GPU + CPU with MPI on one machine is not worth it.
+
+m5-perf-ac and m5-cool (2026-12-01/02, Apple M5 in a MacBook Air, which has no fan; on AC power, Low Power Mode off,
+built with `-mcpu=native` and `METAL=1`; no RAPL, so no energy; raw runs in `results.csv`):
+- `m5-perf-ac-*`: `bench_all_mac.sh` (the macOS copy of `bench_all.sh`: no core pinning, Metal added), every engine on the
+  4 formats, 3 x 60 s each, 10 s apart, 2 h 10 min without a break. The CPU results are 30-55 % below the cool runs and
+  very noisy (up to 79 % between the 3 runs), Metal ~16 % low: the fanless Mac gets hot and lowers its clocks (no thermal
+  warning is logged). These rows show the *sustained* speed under hours of load, not the speed of the chip.
+- `m5-cool-*` (table above): the engines from that run that came out low, rerun with the Mac cool. `m5-cool-*`: 3 min pause
+  before each set of 3 x 60 s; the 1-core runs and the first two `omp` sets are steady (within 2-7 %), but later all-core
+  sets slowed down within the set, so those were removed from the CSV and redone as `m5-cool1-*`: each 60 s run started
+  after 5 min of cooling (`omp` then within 2 %).
+- `omp_armsha` has two speeds on the M5: ~2.4-2.8e10 attempts/min (all 10 threads at ~85-90 % CPU) and, in 7 of 21 runs
+  of 60 s, ~6.6e9 for the whole run (once 1.4e10); not heat (also right after 5 min of cooling) and not the load at the
+  start; 12 more runs (15 and 40 s) were all fast. Not explained; the fast speed is the chip's capability, so it is the one
+  to compare (2.0-2.2x `omp`); the medians above include the slow runs.

@@ -49,6 +49,8 @@ Details are in `docs/` (moved there on 2026-11-25, text unchanged): [common part
 | 2026-11-26 | Rafael | ARM SHA1 measured on the M5 (`-mcpu=native` on Apple ARM): `omp_armsha` uses `armsha_x8`, 2.1-2.4x `omp` |
 | 2026-11-27 | Rafael | "Awesome" item: `movie/movie.mkv`, 96 PPM frames (cat from the assignment PDF, with audio), every frame's SHA1 ends in 00000000 (Metal, 8 min) |
 | 2026-11-30 | Rafael | Server + clients across 2 real machines: M5 server, André's laptop client (`omp_hybrid`), 32-bit hits on all 4 formats (`net_hits/`) |
+| 2026-12-01 | Rafael | M5 full benchmark (`bench_all_mac.sh`, all engines, 4 formats; fanless Mac got hot: sustained speed) |
+| 2026-12-02 | Rafael | M5 rerun with the Mac cool: neon 1.98e9, armsha_x8 3.90e9 (1 core), omp 1.2-1.3e10, omp_armsha 2.5-2.7e10 (all cores) |
 | 2026-11-28 | André | MPI search program `sha1_mpi` (interleaved slots, hits checked and saved by rank 0, STOP without waiting, benchmark + test mode, `-E` engine per rank) |
 | 2026-11-28..30 | Dinis | i7-1355U with energy: 4 formats, power modes, scaling, compilers (gcc/clang, -O2/-O3), SHA-NI per core and on all cores; GPU server: CPU (first AVX-512 numbers, scaling to 28 threads) and MPI cuda + omp on 4 formats |
 
@@ -101,8 +103,9 @@ PPM (1 tail chunk), median attempts/min; all runs, the other formats and the ene
 | scalar | i7-12700H | 1.11e9 | 232 | 6.97e5 (CPU) |
 | avx2 | i7-12700H | 2.78e9 | 93 | 1.74e6 (CPU) |
 | omp (20 threads x avx2) | i7-12700H | 1.62e10 | 16 | 5.94e6 (CPU) |
-| neon | Apple M5, 1 core | 1.93e9 | 134 | NA |
-| omp (6..10 threads x neon) | Apple M5 | 7.10e9 | 36 | NA |
+| neon | Apple M5, 1 core | 1.98e9 | 130 | NA |
+| omp (10 threads x neon) | Apple M5 | 1.22e10 | 21 | NA |
+| omp_armsha (10 threads x ARM SHA1) | Apple M5 | 2.74e10 | 9.4 | NA |
 | metal (fast kernel) | Apple M5 GPU | 1.29e11 | 2.0 | 1.37e8 (GPU) |
 | omp_hybrid (16 cores: avx2 on P-cores, SHA-NI on E-cores) | Core Ultra 7 255H | 4.32e10 | 6.0 | NA |
 | cuda | RTX 4090 | 2.50e12 | 0.10 | 1.02e8 (GPU) |
@@ -142,7 +145,7 @@ i7-12700H, 20 threads, power mode not recorded):
 - Not done: MPI on 2 machines, Raspberry Pi.
 - CUDA: every run was made on one machine under the same conditions, so no repeated runs.
 - Browser (WebAssembly): PPM only.
-- Optional, for the future: CPU energy on the GPU server (its RAPL reading is not valid); a quiet Apple M5 CPU run (Rafael).
+- Optional, for the future: CPU energy on the GPU server (its RAPL reading is not valid); a quiet Apple M5 CPU run (Rafael: done 2026-12-02, `m5-cool` in [results](docs/results.md)).
 
 ## Ideas (from `WORK_PLAN.md`, not committed)
 
